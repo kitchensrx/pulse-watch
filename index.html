@@ -1039,7 +1039,8 @@ async function loadFood(){
   const all = await buildFoodLib();
   const d0=new Date().setHours(0,0,0,0), today=all.filter(e=>e.t>=d0);
   const sum=k=>today.reduce((a,e)=>a+(e[k]||0),0);
-  $('f_totals').innerHTML = today.length ? `<b>${Math.round(sum('kcal'))}</b> kcal · P ${Math.round(sum('protein'))} g · C ${Math.round(sum('carbs'))} g · F ${Math.round(sum('fat'))} g` : '';
+  const macros = today.some(e=>e.protein!=null||e.carbs!=null||e.fat!=null) ? ` · P ${Math.round(sum('protein'))} g · C ${Math.round(sum('carbs'))} g · F ${Math.round(sum('fat'))} g` : '';
+  $('f_totals').innerHTML = today.length ? `<b>${Math.round(sum('kcal'))}</b> kcal${macros}` : '';
   $('f_today').innerHTML = today.length ? eventsTable(today, true) : '<span class="muted">Nothing logged today.</span>';
   foodCorrelations(all);
   foodHeartRate(all.filter(e=>e.t>Date.now()-(+$('f_days').value)*86400e3).slice(-150));
