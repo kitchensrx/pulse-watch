@@ -1,0 +1,11 @@
+{
+  "name": "Pulse Watch",
+  "short_name": "Pulse Watch",
+  "description": "Heart rate, HRV and symptom tracker for Whoop straps, focused on dysautonomia.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0f1720",
+  "theme_color": "#0f1720",
+  "icons": [{"src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable"}]
+}

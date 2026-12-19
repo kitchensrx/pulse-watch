@@ -1,0 +1,948 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f1720">
+<title>Pulse Watch: dysautonomia tracker</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<style>
+:root{
+  --bg:#0f1720; --panel:#17212c; --panel2:#1e2a37; --line:#2a3847; --text:#e7edf3; --muted:#93a3b4;
+  --accent:#4cc3a6; --hr:#ff6b6b; --warn:#ffb547; --info:#6aa8ff; --sym:#c58cff; --trig:#4cc3a6;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);font:15px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+button{font:inherit;color:inherit;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:9px 12px;cursor:pointer}
+button:active{transform:scale(.98)}
+button.primary{background:var(--accent);color:#06221b;border-color:transparent;font-weight:600}
+button.danger{background:#5a2330;border-color:#7a2f40}
+button.small{padding:5px 9px;font-size:13px}
+button.on{outline:2px solid var(--accent)}
+input,select{font:inherit;color:var(--text);background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:7px 9px}
+header{position:sticky;top:0;z-index:5;background:rgba(15,23,32,.95);backdrop-filter:blur(6px);border-bottom:1px solid var(--line);padding:10px 14px calc(8px) 14px;padding-top:max(10px,env(safe-area-inset-top))}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.spacer{flex:1}
+h1{font-size:17px;margin:0}
+.status{font-size:13px;color:var(--muted)}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:#556;margin-right:6px;vertical-align:middle}
+.dot.ok{background:var(--accent)} .dot.wait{background:var(--warn)}
+nav{display:flex;gap:4px;margin-top:8px;overflow-x:auto}
+nav button{border-radius:8px;padding:6px 11px;background:transparent;border-color:transparent;color:var(--muted)}
+nav button.active{background:var(--panel2);color:var(--text);border-color:var(--line)}
+main{padding:14px;max-width:980px;margin:0 auto}
+section{display:none} section.active{display:block}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
+.card h2{font-size:14px;margin:0 0 10px;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.04em}
+.big{display:flex;gap:18px;align-items:flex-end;flex-wrap:wrap}
+.hrnum{font-size:72px;font-weight:700;line-height:1;color:var(--hr);font-variant-numeric:tabular-nums}
+.hrunit{color:var(--muted);margin-left:4px}
+.stat{min-width:92px}
+.stat .v{font-size:24px;font-weight:600;font-variant-numeric:tabular-nums}
+.stat .l{font-size:12px;color:var(--muted)}
+.up{color:var(--warn)} .down{color:var(--info)}
+canvas{width:100%;display:block;border-radius:10px;background:#111a23}
+.chips{display:flex;flex-wrap:wrap;gap:7px}
+.chips button{border-radius:20px;padding:7px 12px;font-size:14px}
+.chips.sym button{border-color:#4a3a66}
+.chips.trig button{border-color:#2d5a4f}
+#alert{display:none;position:fixed;left:12px;right:12px;bottom:max(12px,env(safe-area-inset-bottom));z-index:20;background:#4a2a12;border:1px solid var(--warn);border-radius:14px;padding:12px 14px;box-shadow:0 8px 30px rgba(0,0,0,.5)}
+#alert.show{display:block}
+#alert b{color:var(--warn)}
+#toast{display:none;position:fixed;left:50%;transform:translateX(-50%);bottom:max(16px,env(safe-area-inset-bottom));z-index:21;background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:9px 12px;box-shadow:0 8px 30px rgba(0,0,0,.5);max-width:94vw}
+#toast.show{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.muted{color:var(--muted)} .tiny{font-size:12px}
+table{width:100%;border-collapse:collapse;font-size:14px}
+td,th{padding:6px 6px;border-bottom:1px solid var(--line);text-align:left;font-variant-numeric:tabular-nums}
+th{color:var(--muted);font-weight:600}
+.phase{font-size:28px;font-weight:700}
+.countdown{font-size:52px;font-weight:700;font-variant-numeric:tabular-nums}
+.pill{display:inline-block;padding:2px 8px;border-radius:10px;font-size:12px;background:var(--panel2);border:1px solid var(--line)}
+.pill.sym{border-color:var(--sym);color:var(--sym)} .pill.trig{border-color:var(--trig);color:var(--trig)} .pill.alert{border-color:var(--warn);color:var(--warn)} .pill.note{border-color:var(--info);color:var(--info)}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+@media (max-width:600px){.grid2{grid-template-columns:1fr}.hrnum{font-size:60px}}
+label.set{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:7px 0;border-bottom:1px solid var(--line)}
+label.set input[type=number]{width:90px}
+.banner{background:#2a2412;border:1px solid #5b4a1a;border-radius:12px;padding:10px 12px;margin-bottom:12px;font-size:14px}
+#report{display:none}
+@media print{
+  body{background:#fff;color:#000}
+  header,main,#alert,#toast{display:none!important}
+  #report{display:block;padding:10px;font:12px/1.4 sans-serif}
+  #report img{width:100%;border:1px solid #ccc}
+  #report table td,#report table th{border-bottom:1px solid #ccc;color:#000}
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="row">
+    <h1>Pulse Watch</h1>
+    <span class="status" id="status"><span class="dot" id="dot"></span><span id="statusText">Not connected</span></span>
+    <span class="spacer"></span>
+    <button class="primary" id="btnConnect">Connect strap</button>
+    <button id="btnDemo" class="small">Demo</button>
+  </div>
+  <nav id="nav">
+    <button data-tab="live" class="active">Live</button>
+    <button data-tab="test">Stand test</button>
+    <button data-tab="history">History</button>
+    <button data-tab="trends">Trends</button>
+    <button data-tab="settings">Settings</button>
+  </nav>
+</header>
+
+<main>
+<div class="banner" id="btWarn" style="display:none"></div>
+
+<!-- LIVE -->
+<section id="tab-live" class="active">
+  <div class="card">
+    <div class="big">
+      <div><span class="hrnum" id="hr">--</span><span class="hrunit">bpm</span></div>
+      <div class="stat"><div class="v" id="d30">--</div><div class="l">change, last 30 s</div></div>
+      <div class="stat"><div class="v" id="d5m">--</div><div class="l">vs 5 min avg</div></div>
+      <div class="stat"><div class="v" id="rmssd">--</div><div class="l">HRV (RMSSD, 1 min)</div></div>
+      <div class="stat"><div class="v" id="sd2">--</div><div class="l">HR wobble (SD, 2 min)</div></div>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <span class="muted tiny">Window:</span>
+      <button class="small win on" data-win="5">5 min</button>
+      <button class="small win" data-win="15">15 min</button>
+      <button class="small win" data-win="60">1 h</button>
+      <span class="spacer"></span>
+      <button class="small" id="btnActivity" title="Pause rapid-change alerts while exercising">Exercise mode: off</button>
+    </div>
+    <canvas id="liveChart" height="220" style="margin-top:8px"></canvas>
+    <div class="tiny muted" style="margin-top:6px">Purple lines are symptoms, green are context, orange are automatic alerts.</div>
+  </div>
+
+  <div class="card">
+    <h2>How do you feel? (tap to log)</h2>
+    <div class="chips sym" id="symChips"></div>
+  </div>
+  <div class="card">
+    <h2>What's happening?</h2>
+    <div class="chips trig" id="trigChips"></div>
+    <div class="row" style="margin-top:10px">
+      <input id="noteText" placeholder="Add a note…" style="flex:1;min-width:180px">
+      <button id="btnNote">Save note</button>
+    </div>
+  </div>
+  <div class="card">
+    <h2>Today's log</h2>
+    <div id="todayEvents" class="tiny"></div>
+  </div>
+</section>
+
+<!-- STAND TEST -->
+<section id="tab-test">
+  <div class="card">
+    <h2>Active stand test</h2>
+    <p class="muted" style="margin-top:0">Lie down quietly, then stand still without leaning or moving your legs much. The app times both phases, beeps when it's time to stand, and measures how far and how fast your heart rate climbs. Do it at a similar time each day (mornings are most telling) and have someone nearby in case you feel faint.</p>
+    <div class="row">
+      <label>Lying down <select id="supineMin"><option>3</option><option selected>5</option><option>10</option></select> min</label>
+      <label>Standing <select id="standMin"><option>3</option><option>5</option><option selected>10</option></select> min</label>
+      <span class="spacer"></span>
+      <button class="primary" id="btnStartTest">Start test</button>
+      <button class="danger" id="btnCancelTest" style="display:none">Stop</button>
+    </div>
+  </div>
+  <div class="card" id="testLive" style="display:none">
+    <div class="row"><div class="phase" id="testPhase">Lie down</div><span class="spacer"></span><div class="countdown" id="testCount">5:00</div></div>
+    <div class="row" style="margin-top:6px;gap:20px">
+      <div class="stat"><div class="v" id="testHr">--</div><div class="l">now</div></div>
+      <div class="stat"><div class="v" id="testBase">--</div><div class="l">lying baseline</div></div>
+      <div class="stat"><div class="v" id="testDelta">--</div><div class="l">rise vs baseline</div></div>
+    </div>
+    <canvas id="testChart" height="200" style="margin-top:8px"></canvas>
+    <div class="chips sym" id="testSymChips" style="margin-top:10px"></div>
+  </div>
+  <div class="card" id="testResult" style="display:none"></div>
+  <div class="card">
+    <h2>Past stand tests</h2>
+    <div id="testList" class="tiny"></div>
+  </div>
+</section>
+
+<!-- HISTORY -->
+<section id="tab-history">
+  <div class="card">
+    <div class="row">
+      <button class="small" id="dayPrev">◀</button>
+      <input type="date" id="dayPick">
+      <button class="small" id="dayNext">▶</button>
+      <span class="spacer"></span>
+      <button class="small" id="btnCsv">Export day CSV</button>
+      <button class="small" id="btnPrint">Doctor report</button>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <span class="muted tiny">Zoom:</span>
+      <select id="histRange">
+        <option value="0-24">Whole day</option><option value="0-6">00–06</option><option value="6-12">06–12</option>
+        <option value="12-18">12–18</option><option value="18-24">18–24</option>
+      </select>
+    </div>
+    <canvas id="histChart" height="260" style="margin-top:8px"></canvas>
+  </div>
+  <div class="grid2">
+    <div class="card"><h2>Day summary</h2><div id="daySummary" class="tiny"></div></div>
+    <div class="card"><h2>Symptoms vs heart rate</h2><div id="symCorr" class="tiny"></div></div>
+  </div>
+  <div class="card"><h2>Events</h2><div id="dayEvents" class="tiny"></div></div>
+</section>
+
+<!-- TRENDS -->
+<section id="tab-trends">
+  <div class="card">
+    <h2>Early warning (learns from you)</h2>
+    <div id="ewStatus" class="tiny"></div>
+    <div class="row" style="margin-top:8px"><button class="small" id="btnTrain">Re-learn now</button><span class="tiny muted" id="ewTrained"></span></div>
+  </div>
+  <div class="card">
+    <div class="row"><h2 style="margin:0">Daily trends</h2><span class="spacer"></span>
+      <select id="trendDays"><option value="14">14 days</option><option value="30" selected>30 days</option><option value="90">90 days</option></select></div>
+    <canvas id="trendChart" height="240" style="margin-top:8px"></canvas>
+    <div class="tiny muted" style="margin-top:6px"><span style="color:#ff6b6b">●</span> resting HR · <span style="color:#6aa8ff">●</span> HRV (ms) · <span style="color:#ffb547">●</span> stand test rise · <span style="color:#c58cff">■</span> symptoms logged</div>
+    <div id="trendTable" class="tiny" style="margin-top:10px;overflow-x:auto"></div>
+  </div>
+  <div class="grid2">
+    <div class="card"><h2>Most common symptoms</h2><div id="trendSym" class="tiny"></div></div>
+    <div class="card"><h2>Symptoms by time of day</h2><canvas id="hourChart" height="140"></canvas></div>
+  </div>
+  <div class="card"><h2>What came before symptoms</h2><div id="trendTrig" class="tiny"></div></div>
+</section>
+
+<!-- SETTINGS -->
+<section id="tab-settings">
+  <div class="card">
+    <h2>Rapid-change alerts</h2>
+    <label class="set">Alert when HR rises by at least (bpm) <input type="number" id="s_rise" min="5" max="80"></label>
+    <label class="set">…within (seconds) <input type="number" id="s_win" min="5" max="300"></label>
+    <label class="set">Alert when HR drops by at least (bpm) <input type="number" id="s_drop" min="5" max="80"></label>
+    <label class="set">Alert when HR stays above (bpm) <input type="number" id="s_high" min="60" max="220"></label>
+    <label class="set">Alert when HR stays below (bpm) <input type="number" id="s_low" min="30" max="80"></label>
+    <label class="set">Beep on alert <input type="checkbox" id="s_sound"></label>
+    <label class="set">Vibrate on alert (Android) <input type="checkbox" id="s_vibe"></label>
+    <label class="set">Early-warning heads-ups (once it has learned) <input type="checkbox" id="s_ew"></label>
+  </div>
+  <div class="card">
+    <h2>Stand test</h2>
+    <label class="set">Age group for the HR-rise threshold
+      <select id="s_age"><option value="adult">20 and over (30 bpm)</option><option value="teen">12–19 (40 bpm)</option></select></label>
+  </div>
+  <div class="card">
+    <h2>Your data</h2>
+    <p class="muted tiny" style="margin-top:0">Everything is stored only in this browser on this device. Nothing is uploaded anywhere. Back up now and then, because clearing browser data erases it.</p>
+    <div class="row">
+      <button id="btnBackup">Download full backup</button>
+      <label class="small" style="cursor:pointer"><input type="file" id="fileRestore" accept="application/json" style="display:none"><span class="pill" style="padding:9px 12px">Restore backup</span></label>
+      <button class="danger" id="btnWipe">Erase all data</button>
+    </div>
+    <div id="storageInfo" class="tiny muted" style="margin-top:8px"></div>
+  </div>
+  <div class="card tiny muted">
+    <h2>About</h2>
+    Pulse Watch reads heart rate and beat-to-beat (R-R) intervals from your Whoop strap's standard Bluetooth heart-rate signal. It is a personal tracking tool, not a medical device, and it cannot diagnose anything. Share the reports with your clinician.
+  </div>
+</section>
+</main>
+
+<div id="alert">
+  <div id="alertText"></div>
+  <div class="row" style="margin-top:8px">
+    <button class="small" id="alertSym">I feel something, log it</button>
+    <button class="small" id="alertNo">No symptoms</button>
+    <span class="spacer"></span>
+    <button class="small" id="alertClose">Dismiss</button>
+  </div>
+</div>
+<div id="toast"></div>
+<div id="report"></div>
+
+<script>
+'use strict';
+/* ================= constants ================= */
+const SYMPTOMS = ['Dizzy / lightheaded','Palpitations','Racing heart','Brain fog','Fatigue','Nausea','Shaky / tremor','Short of breath','Chest discomfort','Headache','Hot / flushed','Cold / clammy','Vision dimming','Near-faint','Fainted'];
+const TRIGGERS = ['Stood up','Lying down','Sitting','Walking','Exercise','Shower / bath','Meal','Heat','Fluids + salt','Meds taken','Compression on','Caffeine','Alcohol','Stress','Woke up','Going to sleep'];
+const SEV = ['','mild','moderate','severe'];
+const DEFAULTS = {rise:25, win:30, drop:20, high:120, low:45, sound:true, vibe:true, age:'adult', ew:true};
+let S = Object.assign({}, DEFAULTS, JSON.parse(localStorage.getItem('pw_settings')||'{}'));
+const saveSettings = () => localStorage.setItem('pw_settings', JSON.stringify(S));
+
+/* ================= storage (IndexedDB) ================= */
+const DB = {
+  db:null,
+  open(){ return new Promise((res,rej)=>{
+    const r = indexedDB.open('pulsewatch',1);
+    r.onupgradeneeded = () => { const d=r.result;
+      d.createObjectStore('samples',{keyPath:'t'});
+      d.createObjectStore('events',{keyPath:'id',autoIncrement:true}).createIndex('t','t');
+      d.createObjectStore('tests',{keyPath:'id',autoIncrement:true}).createIndex('t','t');
+    };
+    r.onsuccess = () => { this.db=r.result; res(); };
+    r.onerror = () => rej(r.error);
+  });},
+  tx(store,mode,fn){ return new Promise((res,rej)=>{ const t=this.db.transaction(store,mode); const out=fn(t.objectStore(store)); t.oncomplete=()=>res(out&&out.result!==undefined?out.result:out); t.onerror=()=>rej(t.error); });},
+  put(store,obj){ return this.tx(store,'readwrite',s=>s.put(obj)); },
+  putMany(store,arr){ return this.tx(store,'readwrite',s=>{arr.forEach(o=>s.put(o));}); },
+  del(store,key){ return this.tx(store,'readwrite',s=>s.delete(key)); },
+  clear(store){ return this.tx(store,'readwrite',s=>s.clear()); },
+  range(store,from,to,index){ return new Promise((res,rej)=>{
+    const t=this.db.transaction(store); const s=index?t.objectStore(store).index(index):t.objectStore(store);
+    const r=s.getAll(IDBKeyRange.bound(from,to)); r.onsuccess=()=>res(r.result); r.onerror=()=>rej(r.error);
+  });},
+  all(store){ return new Promise((res,rej)=>{ const r=this.db.transaction(store).objectStore(store).getAll(); r.onsuccess=()=>res(r.result); r.onerror=()=>rej(r.error); });}
+};
+let pending = [];
+async function flushSamples(){ if(!pending.length) return; const b=pending; pending=[]; try{ await DB.putMany('samples',b);}catch(e){ console.error(e); pending=b.concat(pending);} }
+setInterval(flushSamples, 10000);
+addEventListener('pagehide', flushSamples);
+document.addEventListener('visibilitychange', ()=>{ if(document.hidden) flushSamples(); });
+
+/* ================= live buffer & metrics ================= */
+const buf = [];               // {t, hr, rr:[ms]}
+const BUF_MS = 2*3600e3;
+let lastSampleAt = 0;
+
+function onSample(hr, rr){
+  const t = Date.now();
+  if(!hr || hr<25 || hr>250) return;   // strap off-wrist / junk
+  const s = {t, hr, rr: rr||[]};
+  buf.push(s); lastSampleAt = t;
+  while(buf.length && buf[0].t < t-BUF_MS) buf.shift();
+  pending.push(s);
+  detect(t);
+  StandTest.onSample(s);
+  scheduleRender();
+}
+function since(ms){ const from=Date.now()-ms; let i=buf.length; while(i>0 && buf[i-1].t>=from) i--; return buf.slice(i); }
+function median(a){ if(!a.length) return NaN; const b=[...a].sort((x,y)=>x-y); const m=b.length>>1; return b.length%2?b[m]:(b[m-1]+b[m])/2; }
+function mean(a){ return a.length ? a.reduce((x,y)=>x+y,0)/a.length : NaN; }
+function sd(a){ if(a.length<2) return NaN; const m=mean(a); return Math.sqrt(mean(a.map(x=>(x-m)**2))); }
+function smoothHr(arr, i){ return median(arr.slice(Math.max(0,i-2), i+1).map(x=>x.hr)); }  // 3-sample median kills single-beat glitches
+function cleanRR(samples){
+  const rr=[]; samples.forEach(s=>s.rr.forEach(x=>rr.push(x)));
+  const out=[]; for(const x of rr){ if(x<300||x>2000) continue; const p=out[out.length-1]; if(p && Math.abs(x-p)/p>0.25) continue; out.push(x); }
+  return out;
+}
+function rmssd(samples){ const rr=cleanRR(samples); if(rr.length<10) return NaN; let s=0; for(let i=1;i<rr.length;i++) s+=(rr[i]-rr[i-1])**2; return Math.sqrt(s/(rr.length-1)); }
+
+/* ================= rapid-change detection ================= */
+let exerciseMode = false;
+const lastAlert = {};
+let highSince = 0, lowSince = 0;
+function detect(t){
+  if(exerciseMode || StandTest.running()) return;
+  const n = buf.length; if(n<5) return;
+  const cur = smoothHr(buf, n-1);
+  const winStart = t - S.win*1000;
+  let minV=Infinity,minT=0,maxV=-Infinity,maxT=0;
+  for(let i=n-2;i>=0 && buf[i].t>=winStart;i--){ const v=smoothHr(buf,i); if(v<minV){minV=v;minT=buf[i].t;} if(v>maxV){maxV=v;maxT=buf[i].t;} }
+  if(minV===Infinity) return;
+  if(cur-minV >= S.rise) fire('rise', `Rapid rise: <b>+${Math.round(cur-minV)} bpm</b> in ${Math.round((t-minT)/1000)} s (${Math.round(minV)} → ${Math.round(cur)})`, t);
+  if(maxV-cur >= S.drop) fire('drop', `Rapid drop: <b>−${Math.round(maxV-cur)} bpm</b> in ${Math.round((t-maxT)/1000)} s (${Math.round(maxV)} → ${Math.round(cur)})`, t);
+  if(cur>=S.high){ highSince=highSince||t; if(t-highSince>=20000) fire('high', `Heart rate has stayed above <b>${S.high} bpm</b> for ${Math.round((t-highSince)/1000)} s (now ${Math.round(cur)})`, t, 300000); } else highSince=0;
+  if(cur<=S.low){ lowSince=lowSince||t; if(t-lowSince>=20000) fire('low', `Heart rate has stayed below <b>${S.low} bpm</b> for ${Math.round((t-lowSince)/1000)} s (now ${Math.round(cur)})`, t, 300000); } else lowSince=0;
+}
+function fire(kind, html, t, cooldown=90000){
+  if(lastAlert[kind] && t-lastAlert[kind] < cooldown) return;
+  lastAlert[kind]=t;
+  const plain = html.replace(/<[^>]+>/g,'');
+  addEvent({type:'alert', label:plain, kind});
+  $('alertText').innerHTML = '⚠ ' + html;
+  $('alert').classList.add('show'); clearTimeout(window._alertT); window._alertT=setTimeout(()=>$('alert').classList.remove('show'), 90000);
+  if(S.vibe && navigator.vibrate) navigator.vibrate([200,100,200]);
+  if(S.sound) beep(880,0.15,2);
+}
+
+/* ================= events ================= */
+let todayEventsCache = [];
+async function addEvent(e){
+  e.t = e.t || Date.now();
+  const id = await DB.put('events', e); e.id=id;
+  todayEventsCache.push(e);
+  renderToday(); scheduleRender();
+  return e;
+}
+async function loadToday(){ const d0=new Date(); d0.setHours(0,0,0,0); todayEventsCache = await DB.range('events', d0.getTime(), d0.getTime()+86400e3, 't'); renderToday(); }
+function eventColor(e){ return e.type==='symptom'?'#c58cff': e.type==='trigger'?'#4cc3a6': e.type==='alert'?'#ffb547':'#6aa8ff'; }
+function eventText(e){ return e.type==='symptom' ? `${e.label}${e.severity?' ('+SEV[e.severity]+')':''}` : e.label; }
+function fmtTime(t){ return new Date(t).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit',second:'2-digit'}); }
+function hrAround(t){ // HR context at event time from live buffer
+  const before = buf.filter(s=>s.t>=t-60000 && s.t<t-30000).map(s=>s.hr);
+  const at = buf.filter(s=>s.t>=t-5000 && s.t<=t+5000).map(s=>s.hr);
+  return {before:Math.round(mean(before)), at:Math.round(mean(at))};
+}
+function eventsTable(list, withDelete){
+  if(!list.length) return '<span class="muted">Nothing logged yet.</span>';
+  return '<table>'+[...list].sort((a,b)=>b.t-a.t).map(e=>{
+    const hr = e.hrAt ? ` <span class="muted">· HR ${e.hrAt}${e.hrBefore?` (was ${e.hrBefore} 30 s before)`:''}</span>` : '';
+    return `<tr><td style="width:84px">${fmtTime(e.t)}</td><td><span class="pill ${e.type}">${e.type}</span> ${esc(eventText(e))}${hr}${e.note?` <span class="muted">· ${esc(e.note)}</span>`:''}</td>${withDelete?`<td style="width:30px"><button class="small" data-del="${e.id}" title="Delete">✕</button></td>`:''}</tr>`;
+  }).join('')+'</table>';
+}
+function renderToday(){ $('todayEvents').innerHTML = eventsTable(todayEventsCache, true); }
+document.addEventListener('click', async ev=>{
+  const id = ev.target.dataset && ev.target.dataset.del; if(!id) return;
+  if(!confirmLite(ev.target)) return;
+  await DB.del('events', Number(id));
+  todayEventsCache = todayEventsCache.filter(e=>e.id!==Number(id)); renderToday(); scheduleRender();
+  if(curTab==='history') loadDay();
+});
+function confirmLite(btn){ if(btn.dataset.armed) return true; btn.dataset.armed=1; btn.textContent='Delete?'; setTimeout(()=>{ delete btn.dataset.armed; btn.textContent='✕'; },2500); return false; }
+
+async function logSymptom(label){
+  const ctx = hrAround(Date.now());
+  const e = await addEvent({type:'symptom', label, severity:2, hrAt:ctx.at||undefined, hrBefore:ctx.before||undefined});
+  toast(`Logged <b>${esc(label)}</b>`, [
+    ['Mild', ()=>setSev(e,1)], ['Moderate', ()=>setSev(e,2)], ['Severe', ()=>setSev(e,3)], ['Undo', async()=>{ await DB.del('events',e.id); todayEventsCache=todayEventsCache.filter(x=>x!==e); renderToday(); scheduleRender(); hideToast(); }]
+  ]);
+}
+async function setSev(e,v){ e.severity=v; await DB.put('events',e); renderToday(); hideToast(); }
+async function logTrigger(label){
+  const e = await addEvent({type:'trigger', label});
+  toast(`Logged <b>${esc(label)}</b>`, [['Undo', async()=>{ await DB.del('events',e.id); todayEventsCache=todayEventsCache.filter(x=>x!==e); renderToday(); scheduleRender(); hideToast(); }]]);
+}
+function chips(el, list, fn){ el.innerHTML=''; list.forEach(l=>{ const b=document.createElement('button'); b.textContent=l; b.onclick=()=>fn(l); el.appendChild(b); }); }
+
+/* ================= toast & sound ================= */
+let toastTimer;
+function toast(html, actions=[]){
+  const el=$('toast'); el.innerHTML = `<span>${html}</span>`;
+  actions.forEach(([l,f])=>{ const b=document.createElement('button'); b.className='small'; b.textContent=l; b.onclick=f; el.appendChild(b); });
+  el.classList.add('show'); clearTimeout(toastTimer); toastTimer=setTimeout(hideToast, 6000);
+}
+function hideToast(){ $('toast').classList.remove('show'); }
+let actx;
+function beep(freq=880, dur=0.15, times=1){
+  try{ actx = actx || new (window.AudioContext||window.webkitAudioContext)();
+    for(let i=0;i<times;i++){ const o=actx.createOscillator(), g=actx.createGain(); o.frequency.value=freq; o.connect(g); g.connect(actx.destination);
+      const st=actx.currentTime+i*(dur+0.12); g.gain.setValueAtTime(0.0001,st); g.gain.exponentialRampToValueAtTime(0.3,st+0.01); g.gain.exponentialRampToValueAtTime(0.0001,st+dur); o.start(st); o.stop(st+dur+0.02); }
+  }catch(e){}
+}
+
+/* ================= Bluetooth ================= */
+let device=null, demoTimer=null, wantConnected=false, retry=0;
+function setStatus(text, cls){ $('statusText').textContent=text; $('dot').className='dot'+(cls?' '+cls:''); }
+function parseHrm(dv){
+  const f=dv.getUint8(0); let i=1, hr;
+  if(f&1){ hr=dv.getUint16(i,true); i+=2; } else { hr=dv.getUint8(i); i+=1; }
+  if(f&8) i+=2;                       // energy expended
+  const rr=[];
+  if(f&16) while(i+1<dv.byteLength){ rr.push(Math.round(dv.getUint16(i,true)*1000/1024)); i+=2; }
+  return {hr, rr};
+}
+async function connect(){
+  if(!navigator.bluetooth){ showBtWarn(); return; }
+  stopDemo();
+  try{
+    device = await navigator.bluetooth.requestDevice({
+      filters:[{services:['heart_rate']},{namePrefix:'WHOOP'},{namePrefix:'Whoop'}],
+      optionalServices:['heart_rate','battery_service']
+    });
+  }catch(e){ if(e.name!=='NotFoundError') toast('Bluetooth: '+esc(e.message)); return; }
+  wantConnected=true; retry=0;
+  device.addEventListener('gattserverdisconnected', onDisconnected);
+  localStorage.setItem('pw_device', device.name||'');
+  await gattConnect();
+}
+async function gattConnect(){
+  try{
+    setStatus('Connecting to '+(device.name||'strap')+'…','wait');
+    const server = await device.gatt.connect();
+    const svc = await server.getPrimaryService('heart_rate');
+    const ch = await svc.getCharacteristic('heart_rate_measurement');
+    ch.addEventListener('characteristicvaluechanged', e=>{ const {hr,rr}=parseHrm(e.target.value); onSample(hr,rr); });
+    await ch.startNotifications();
+    retry=0;
+    setStatus((device.name||'Strap')+' connected','ok');
+    $('btnConnect').textContent='Disconnect';
+    keepAwake();
+    try{ const b=await (await server.getPrimaryService('battery_service')).getCharacteristic('battery_level'); const v=await b.readValue(); setStatus((device.name||'Strap')+' connected · battery '+v.getUint8(0)+'%','ok'); }catch(e){}
+  }catch(e){
+    console.warn(e);
+    if(String(e.message||'').match(/service|characteristic/i)){
+      setStatus('Strap found but no heart-rate signal','wait');
+      toast('Connected, but the strap is not broadcasting heart rate. See the note at the top.');
+      showBtWarn('nohr');
+    } else onDisconnected();
+  }
+}
+function onDisconnected(){
+  $('btnConnect').textContent='Connect strap';
+  if(!wantConnected){ setStatus('Not connected'); return; }
+  const delay = Math.min(30000, 1000*2**retry++);
+  setStatus(`Signal lost, reconnecting in ${Math.round(delay/1000)} s…`,'wait');
+  addEvent({type:'note', label:'Strap disconnected'});
+  setTimeout(()=>{ if(wantConnected && device && !device.gatt.connected) gattConnect(); }, delay);
+}
+function disconnect(){ wantConnected=false; if(device&&device.gatt.connected) device.gatt.disconnect(); stopDemo(); setStatus('Not connected'); $('btnConnect').textContent='Connect strap'; }
+function showBtWarn(kind){
+  const el=$('btWarn'); el.style.display='block';
+  if(kind==='nohr'){ el.innerHTML = `<b>Your strap connected but isn't sending heart rate.</b> While you still have the Whoop app, turn on <i>Heart Rate Broadcast</i> in its device settings, then try again. If the official app keeps grabbing the strap, close it (or unpair the strap there) before connecting here.`; return; }
+  el.innerHTML = `<b>This browser can't talk to Bluetooth devices.</b> On Android, Windows, Mac or ChromeOS open this page in <b>Chrome</b> or <b>Edge</b>. On iPhone or iPad, Safari doesn't support it: install the free <b>Bluefy</b> browser from the App Store and open this page there. You can still try everything with <b>Demo</b>.`;
+}
+
+/* ---- demo signal: a POTS-like pattern, so the app can be tried without the strap ---- */
+let demo = {base:68, bump:0, standing:false, t0:0};
+function startDemo(){
+  disconnect(); wantConnected=false;
+  demo.t0=Date.now();
+  setStatus('Demo mode (simulated data)','ok'); $('btnDemo').classList.add('on');
+  demoTimer=setInterval(()=>{
+    const el=(Date.now()-demo.t0)/1000;
+    const posture = StandTest.phase()==='stand' ? Math.min(38, (Date.now()-StandTest.standAt())/1000*1.2) + 4*Math.sin(el/9) : 0;
+    if(Math.random()<0.004 && !StandTest.running()) demo.bump=28+Math.random()*12;
+    demo.bump*=0.95;
+    const hr = demo.base + 3*Math.sin(el/40) + posture + demo.bump + (Math.random()-0.5)*3;
+    const ibi = 60000/hr; const n = Math.max(1, Math.round(1000/ibi));
+    const jitter = posture>15 ? 12 : 35;
+    const rr = Array.from({length:n},()=>Math.round(ibi + (Math.random()-0.5)*jitter*2));
+    onSample(Math.round(hr), rr);
+  },1000);
+}
+function stopDemo(){ if(demoTimer){ clearInterval(demoTimer); demoTimer=null; $('btnDemo').classList.remove('on'); setStatus('Not connected'); } }
+
+let wakeLock=null;
+async function keepAwake(){ try{ if('wakeLock' in navigator && !wakeLock){ wakeLock=await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release',()=>wakeLock=null); } }catch(e){} }
+document.addEventListener('visibilitychange', ()=>{ if(!document.hidden && (wantConnected||demoTimer)) keepAwake(); });
+
+/* ================= charts ================= */
+function drawChart(canvas, samples, events, from, to, opts={}){
+  if(!canvas.dataset.h) canvas.dataset.h = canvas.getAttribute('height');
+  const dpr = window.devicePixelRatio||1, W=canvas.clientWidth, H=Number(canvas.dataset.h);
+  canvas.width=W*dpr; canvas.height=H*dpr; canvas.style.height=H+'px';
+  const c=canvas.getContext('2d'); c.scale(dpr,dpr);
+  const L=34,R=8,T=8,B=20, pw=W-L-R, ph=H-T-B;
+  c.fillStyle=opts.print?'#fff':'#111a23'; c.fillRect(0,0,W,H);
+  const vals = samples.map(s=>s.hr);
+  let lo = Math.min(...vals, opts.baseline||999, 60), hi = Math.max(...vals, opts.baseline||0, 100);
+  lo = Math.floor((lo-5)/10)*10; hi = Math.ceil((hi+5)/10)*10;
+  const x = t => L + (t-from)/(to-from)*pw, y = v => T + (1-(v-lo)/(hi-lo))*ph;
+  c.font='10px sans-serif'; c.fillStyle=opts.print?'#555':'#93a3b4'; c.strokeStyle=opts.print?'#ddd':'#223140'; c.lineWidth=1;
+  const step = (hi-lo)>80?20:10;
+  for(let v=lo; v<=hi; v+=step){ c.beginPath(); c.moveTo(L,y(v)); c.lineTo(W-R,y(v)); c.stroke(); c.fillText(v, 4, y(v)+3); }
+  const span=to-from; const tstep = span<=6*60e3?60e3: span<=20*60e3?5*60e3: span<=2*3600e3?15*60e3: span<=8*3600e3?3600e3: 3*3600e3;
+  for(let t=Math.ceil(from/tstep)*tstep; t<=to; t+=tstep){ c.beginPath(); c.moveTo(x(t),T); c.lineTo(x(t),T+ph); c.stroke();
+    const d=new Date(t); c.fillText(opts.relative? Math.round((t-from)/60e3)+'m' : d.getHours().toString().padStart(2,'0')+':'+d.getMinutes().toString().padStart(2,'0'), x(t)-12, H-6); }
+  (opts.bands||[]).forEach(b=>{ c.fillStyle=b.color; c.fillRect(x(b.from),T,x(b.to)-x(b.from),ph); });
+  if(opts.baseline){ c.setLineDash([4,4]); c.strokeStyle='#93a3b4'; c.beginPath(); c.moveTo(L,y(opts.baseline)); c.lineTo(W-R,y(opts.baseline)); c.stroke();
+    if(opts.threshold){ c.strokeStyle='#ffb547'; c.beginPath(); c.moveTo(L,y(opts.baseline+opts.threshold)); c.lineTo(W-R,y(opts.baseline+opts.threshold)); c.stroke(); } c.setLineDash([]); }
+  events.forEach(e=>{ if(e.t<from||e.t>to) return; c.strokeStyle=eventColor(e); c.lineWidth=1.5; c.beginPath(); c.moveTo(x(e.t),T); c.lineTo(x(e.t),T+ph); c.stroke(); });
+  c.strokeStyle=opts.print?'#d33':'#ff6b6b'; c.lineWidth=opts.thin?1.2:1.8; c.beginPath();
+  let prev=null; const gap = opts.gap || 15000;
+  samples.forEach(s=>{ if(s.t<from) return; const px=x(s.t), py=y(s.hr); if(!prev || s.t-prev>gap) c.moveTo(px,py); else c.lineTo(px,py); prev=s.t; });
+  c.stroke();
+  if(!samples.length){ c.fillStyle='#93a3b4'; c.font='13px sans-serif'; c.fillText(opts.empty||'No heart-rate data yet', L+10, T+ph/2); }
+}
+function downsample(samples, bucketMs){
+  if(bucketMs<=1000) return samples;
+  const out=[]; let cur=null;
+  for(const s of samples){ const k=Math.floor(s.t/bucketMs)*bucketMs; if(!cur||cur.k!==k){ if(cur) out.push({t:cur.k+bucketMs/2, hr:cur.sum/cur.n, max:cur.max}); cur={k,sum:0,n:0,max:0}; } cur.sum+=s.hr; cur.n++; cur.max=Math.max(cur.max,s.hr); }
+  if(cur) out.push({t:cur.k+bucketMs/2, hr:cur.sum/cur.n, max:cur.max});
+  return out;
+}
+
+/* ================= live render ================= */
+let liveWin=5, renderQueued=false;
+function scheduleRender(){ if(renderQueued) return; renderQueued=true; requestAnimationFrame(()=>{ renderQueued=false; renderLive(); }); }
+function fmtDelta(v){ if(isNaN(v)) return '--'; const r=Math.round(v); return `<span class="${r>=10?'up':r<=-10?'down':''}">${r>0?'+':''}${r}</span>`; }
+function renderLive(){
+  if(curTab==='live'){
+    const n=buf.length;
+    $('hr').textContent = n && Date.now()-lastSampleAt<10000 ? buf[n-1].hr : '--';
+    const l30 = since(30000).map(s=>s.hr), l5 = since(300000).map(s=>s.hr);
+    if(l30.length>3){ const cur=l30[l30.length-1], rest=l30.slice(0,-1), up=cur-Math.min(...rest), dn=cur-Math.max(...rest); $('d30').innerHTML=fmtDelta(up>=-dn?up:dn); } else $('d30').textContent='--';
+    $('d5m').innerHTML = l5.length>30 ? fmtDelta(l5[l5.length-1]-mean(l5)) : '--';
+    const rm = rmssd(since(60000)); $('rmssd').textContent = isNaN(rm)?'--':Math.round(rm)+' ms';
+    const s2 = sd(since(120000).map(s=>s.hr)); $('sd2').textContent = isNaN(s2)?'--':s2.toFixed(1);
+    const to=Date.now(), from=to-liveWin*60e3;
+    drawChart($('liveChart'), downsample(since(liveWin*60e3), liveWin>15?5000:1000), todayEventsCache, from, to);
+  }
+  if(curTab==='test') StandTest.render();
+}
+setInterval(scheduleRender, 1000);
+
+/* ================= stand test ================= */
+const StandTest = (()=>{
+  let st=null, timer=null;
+  const thr = () => S.age==='teen'?40:30;
+  function running(){ return !!st && st.phase!=='done'; }
+  function phase(){ return st && st.phase; }
+  function standAt(){ return st ? st.standAt : 0; }
+  function start(){
+    if(!(wantConnected||demoTimer)){ toast('Connect your strap (or start Demo) first.'); return; }
+    st = {phase:'supine', start:Date.now(), supineMs:+$('supineMin').value*60e3, standMs:+$('standMin').value*60e3, samples:[], standAt:0};
+    $('testLive').style.display='block'; $('testResult').style.display='none';
+    $('btnStartTest').style.display='none'; $('btnCancelTest').style.display='';
+    keepAwake(); beep(660,0.12,1);
+    timer=setInterval(tick, 250);
+  }
+  function cancel(){ clearInterval(timer); st=null; $('testLive').style.display='none'; $('btnStartTest').style.display=''; $('btnCancelTest').style.display='none'; }
+  function tick(){
+    if(!st) return; const now=Date.now();
+    if(st.phase==='supine' && now-st.start>=st.supineMs){ st.phase='stand'; st.standAt=now; beep(990,0.25,3); if(navigator.vibrate) navigator.vibrate([400,150,400]); addEvent({type:'trigger',label:'Stood up (stand test)'}); }
+    else if(st.phase==='stand' && now-st.standAt>=st.standMs){ finish(); }
+  }
+  function onSample(s){ if(running()) st.samples.push(s); }
+  function baseline(){ const end=st.standAt||Date.now(); const w=st.samples.filter(s=>s.t>=end-60000 && s.t<end && s.t>=st.start+30000).map(s=>s.hr); return w.length?mean(w):NaN; }
+  function render(){
+    if(!st || st.phase==='done') return;
+    const now=Date.now();
+    const left = st.phase==='supine' ? st.supineMs-(now-st.start) : st.standMs-(now-st.standAt);
+    $('testPhase').textContent = st.phase==='supine' ? 'Lie down and rest' : 'Stand still';
+    $('testPhase').style.color = st.phase==='supine'?'var(--info)':'var(--warn)';
+    $('testCount').textContent = mmss(Math.max(0,left));
+    const last=st.samples[st.samples.length-1]; $('testHr').textContent = last?last.hr:'--';
+    const b = st.phase==='stand'?baseline():NaN;
+    $('testBase').textContent = isNaN(b)?'--':Math.round(b);
+    $('testDelta').innerHTML = (!isNaN(b)&&last)?fmtDelta(last.hr-b):'--';
+    const to = st.start+st.supineMs+st.standMs;
+    drawChart($('testChart'), st.samples, todayEventsCache.filter(e=>e.t>=st.start), st.start, to, {relative:true, baseline:isNaN(b)?0:b, threshold:thr(), bands:[{from:st.start,to:st.standAt||now,color:'rgba(106,168,255,.08)'}]});
+  }
+  async function finish(){
+    clearInterval(timer);
+    const b = baseline(); const s=st.samples.filter(x=>x.t>=st.standAt);
+    const minutes=[]; for(let m=0;m<st.standMs/60e3;m++){ const w=s.filter(x=>x.t>=st.standAt+m*60e3 && x.t<st.standAt+(m+1)*60e3).map(x=>x.hr); minutes.push(w.length?mean(w):NaN); }
+    let peak=0, peakT=0; s.forEach((x,i)=>{ const v=smoothHr(s,i); if(v>peak){peak=v;peakT=x.t-st.standAt;} });
+    const early = s.filter(x=>x.t<st.standAt+30000);
+    const earlyPeak = early.length?Math.max(...early.map((x,i)=>smoothHr(early,i))):NaN;
+    const sustained = Math.max(...minutes.filter(v=>!isNaN(v)).map(v=>v-b));
+    const firstMin = minutes.findIndex(v=>v-b>=thr());
+    const supineRm = rmssd(st.samples.filter(x=>x.t>=st.standAt-120000 && x.t<st.standAt));
+    const standRm = rmssd(s.filter(x=>x.t>=st.standAt+180000));
+    const symptoms = todayEventsCache.filter(e=>e.type==='symptom' && e.t>=st.start).map(e=>eventText(e));
+    const res = {t:st.start, supineMin:st.supineMs/60e3, standMin:st.standMs/60e3, baseline:b, minutes, peak, peakSec:Math.round(peakT/1000), earlyPeak,
+      sustainedRise:sustained, firstMinOverThr: firstMin>=0?firstMin+1:null, threshold:thr(), supineRmssd:supineRm, standRmssd:standRm, symptoms,
+      trace: downsample(st.samples,5000).map(x=>[x.t-st.start, Math.round(x.hr)]), standOffset: st.standAt-st.start};
+    if(isNaN(b) || s.length<30){ toast('Not enough heart-rate data was recorded to score this test.'); cancel(); return; }
+    st.phase='done';
+    res.id = await DB.put('tests', res);
+    $('testLive').style.display='none'; $('btnStartTest').style.display=''; $('btnCancelTest').style.display='none';
+    showResult(res); listTests(); beep(660,0.12,2);
+  }
+  function showResult(r){
+    const el=$('testResult'); el.style.display='block';
+    const met = r.sustainedRise>=r.threshold;
+    el.innerHTML = `<h2>Result · ${new Date(r.t).toLocaleString()}</h2>
+      <div class="row" style="gap:22px">
+        <div class="stat"><div class="v">${Math.round(r.baseline)}</div><div class="l">lying baseline</div></div>
+        <div class="stat"><div class="v up">+${Math.round(r.sustainedRise)}</div><div class="l">highest 1-min avg rise</div></div>
+        <div class="stat"><div class="v">${Math.round(r.peak)} <span class="tiny muted">at ${r.peakSec}s</span></div><div class="l">peak HR standing</div></div>
+        <div class="stat"><div class="v">${isNaN(r.earlyPeak)?'--':'+'+Math.round(r.earlyPeak-r.baseline)}</div><div class="l">rise in first 30 s</div></div>
+        <div class="stat"><div class="v">${isNaN(r.supineRmssd)?'--':Math.round(r.supineRmssd)} → ${isNaN(r.standRmssd)?'--':Math.round(r.standRmssd)}</div><div class="l">HRV lying → standing (ms)</div></div>
+      </div>
+      <canvas id="resChart" height="200" style="margin-top:10px"></canvas>
+      <table style="margin-top:10px"><tr><th>Minute standing</th>${r.minutes.map((_,i)=>`<th>${i+1}</th>`).join('')}</tr>
+      <tr><td>Avg HR</td>${r.minutes.map(v=>`<td>${isNaN(v)?'–':Math.round(v)}</td>`).join('')}</tr>
+      <tr><td>Rise</td>${r.minutes.map(v=>`<td>${isNaN(v)?'–':'+'+Math.round(v-r.baseline)}</td>`).join('')}</tr></table>
+      <p style="margin-bottom:0">${met
+        ? `Your heart rate stayed <b>${r.threshold}+ bpm above</b> your lying baseline${r.firstMinOverThr?` from minute ${r.firstMinOverThr}`:''}. That is the heart-rate part of the criteria clinicians use for POTS.`
+        : `Your sustained rise stayed under the <b>${r.threshold} bpm</b> threshold clinicians use for POTS on this test.`}
+      ${r.symptoms.length?` Symptoms logged during the test: ${esc(r.symptoms.join(', '))}.`:''}</p>
+      <p class="tiny muted">One test is a snapshot: hydration, time of day, meals, heat and medication all change it. Repeat it over several days and bring the reports to your clinician. A diagnosis also needs blood pressure readings and a medical evaluation.</p>`;
+    const tr=r.trace.map(([o,h])=>({t:r.t+o,hr:h}));
+    drawChart($('resChart'), tr, [{t:r.t+r.standOffset,type:'trigger'}], r.t, r.t+(r.supineMin+r.standMin)*60e3, {relative:true, baseline:r.baseline, threshold:r.threshold, gap:20000, bands:[{from:r.t,to:r.t+r.standOffset,color:'rgba(106,168,255,.08)'}]});
+  }
+  async function listTests(){
+    const all=(await DB.all('tests')).sort((a,b)=>b.t-a.t);
+    $('testList').innerHTML = all.length ? '<table><tr><th>When</th><th>Baseline</th><th>Max 1-min rise</th><th>Peak</th><th>HRV lying→standing</th><th></th></tr>'+all.map(r=>
+      `<tr><td>${new Date(r.t).toLocaleString([], {month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'})}</td><td>${Math.round(r.baseline)}</td><td class="${r.sustainedRise>=r.threshold?'up':''}">+${Math.round(r.sustainedRise)}</td><td>${Math.round(r.peak)}</td><td>${isNaN(r.supineRmssd)||r.supineRmssd==null?'–':Math.round(r.supineRmssd)} → ${isNaN(r.standRmssd)||r.standRmssd==null?'–':Math.round(r.standRmssd)}</td><td><button class="small" data-test="${r.id}">View</button></td></tr>`).join('')+'</table>'
+      : '<span class="muted">No tests yet.</span>';
+    $('testList').querySelectorAll('[data-test]').forEach(b=>b.onclick=()=>{ showResult(all.find(r=>r.id==b.dataset.test)); $('testResult').scrollIntoView({behavior:'smooth'}); });
+  }
+  return {start, cancel, running, phase, standAt, onSample, render, listTests};
+})();
+
+/* ================= history ================= */
+let dayData = {samples:[], events:[], tests:[]};
+function dayStart(dstr){ const [y,m,d]=dstr.split('-').map(Number); return new Date(y,m-1,d).getTime(); }
+function isoDay(t){ const d=new Date(t); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; }
+async function loadDay(){
+  await flushSamples();
+  const d0=dayStart($('dayPick').value), d1=d0+86400e3-1;
+  dayData.samples = await DB.range('samples', d0, d1);
+  dayData.events = await DB.range('events', d0, d1, 't');
+  dayData.tests = await DB.range('tests', d0, d1, 't');
+  renderDay();
+}
+function renderDay(){
+  const d0=dayStart($('dayPick').value); const [h0,h1]=$('histRange').value.split('-').map(Number);
+  const from=d0+h0*3600e3, to=d0+h1*3600e3;
+  const span=to-from; const ds=downsample(dayData.samples.filter(s=>s.t>=from&&s.t<=to), span>12*3600e3?60000:span>4*3600e3?20000:5000);
+  drawChart($('histChart'), ds, dayData.events, from, to, {gap:span>12*3600e3?180000:60000, empty:'No heart-rate data recorded for this period'});
+  $('daySummary').innerHTML = summaryHtml(dayData);
+  $('symCorr').innerHTML = symptomCorrHtml(dayData);
+  $('dayEvents').innerHTML = eventsTable(dayData.events, true);
+}
+function daySummary(dd){
+  const s=dd.samples; if(!s.length) return null;
+  const hrs=s.map(x=>x.hr);
+  let covered=0; for(let i=1;i<s.length;i++){ const g=s[i].t-s[i-1].t; if(g<10000) covered+=g; }
+  const over100 = s.filter((x,i)=>i&&x.hr>=100&&x.t-s[i-1].t<10000).length;
+  const night = s.filter(x=>{ const h=new Date(x.t).getHours(); return h>=1&&h<6; });
+  const rest = [...hrs].sort((a,b)=>a-b)[Math.floor(hrs.length*0.05)];
+  // HRV per 5-min window, median
+  const hrvs=[]; for(let t=s[0].t;t<s[s.length-1].t;t+=300000){ const w=s.filter(x=>x.t>=t&&x.t<t+300000); const r=rmssd(w); if(!isNaN(r)) hrvs.push(r); }
+  return {hours:covered/3600e3, avg:mean(hrs), min:Math.min(...hrs), max:Math.max(...hrs), rest, over100Min:over100/60,
+    nightHr: night.length?mean(night.map(x=>x.hr)):NaN, hrv:median(hrvs),
+    rises: dd.events.filter(e=>e.kind==='rise').length, drops: dd.events.filter(e=>e.kind==='drop').length,
+    symptoms: dd.events.filter(e=>e.type==='symptom').length};
+}
+function summaryHtml(dd){
+  const m=daySummary(dd); if(!m) return '<span class="muted">No data for this day.</span>';
+  const r=(v,d=0)=>isNaN(v)?'–':v.toFixed(d);
+  return `<table>
+    <tr><td>Hours recorded</td><td>${r(m.hours,1)}</td></tr>
+    <tr><td>Average / lowest / highest HR</td><td>${r(m.avg)} / ${m.min} / ${m.max}</td></tr>
+    <tr><td>Resting HR (5th percentile)</td><td>${m.rest}</td></tr>
+    <tr><td>Avg HR 1–6 am</td><td>${r(m.nightHr)}</td></tr>
+    <tr><td>Time at 100 bpm or more</td><td>${r(m.over100Min)} min</td></tr>
+    <tr><td>Typical HRV (median 5-min RMSSD)</td><td>${r(m.hrv)} ms</td></tr>
+    <tr><td>Rapid rises / drops flagged</td><td>${m.rises} / ${m.drops}</td></tr>
+    <tr><td>Symptoms logged</td><td>${m.symptoms}</td></tr>
+    ${dd.tests.length?`<tr><td>Stand tests</td><td>${dd.tests.map(t=>'+'+Math.round(t.sustainedRise)+' bpm').join(', ')}</td></tr>`:''}
+  </table>`;
+}
+function hrWindow(samples, from, to){ const w=samples.filter(x=>x.t>=from&&x.t<to).map(x=>x.hr); return w.length?mean(w):NaN; }
+function symptomCorrHtml(dd){
+  const sy=dd.events.filter(e=>e.type==='symptom'); if(!sy.length) return '<span class="muted">Log symptoms during the day to see what your heart rate was doing around them.</span>';
+  const rows = sy.map(e=>{
+    const before=hrWindow(dd.samples,e.t-300000,e.t-120000), around=dd.samples.filter(x=>x.t>=e.t-120000&&x.t<=e.t+30000).map(x=>x.hr);
+    const peak = around.length?Math.max(...around):NaN;
+    const trig = dd.events.filter(x=>x.type==='trigger'&&x.t<=e.t&&x.t>=e.t-30*60e3).map(x=>x.label);
+    return `<tr><td>${fmtTime(e.t).slice(0,5)}</td><td>${esc(eventText(e))}</td><td>${isNaN(before)?'–':Math.round(before)} → ${isNaN(peak)?'–':peak}</td><td class="muted">${esc(trig.join(', '))}</td></tr>`;
+  }).join('');
+  return `<table><tr><th>Time</th><th>Symptom</th><th>HR before → peak</th><th>Within 30 min after</th></tr>${rows}</table>
+  <p class="muted">“Before” is the average 5 to 2 minutes earlier; “peak” is the highest reading in the 2 minutes before to 30 seconds after.</p>`;
+}
+function csvDay(){
+  const lines=['time,heart_rate_bpm,rr_intervals_ms'];
+  dayData.samples.forEach(s=>lines.push(`${new Date(s.t).toISOString()},${s.hr},${s.rr.join(' ')}`));
+  lines.push('','time,type,label,severity,note');
+  dayData.events.forEach(e=>lines.push(`${new Date(e.t).toISOString()},${e.type},"${(e.label||'').replace(/"/g,'""')}",${e.severity||''},"${(e.note||'').replace(/"/g,'""')}"`));
+  download(`pulsewatch-${$('dayPick').value}.csv`, lines.join('\n'), 'text/csv');
+}
+async function printReport(){
+  // last 14 days of tests + this day
+  const all=(await DB.all('tests')).filter(t=>t.t>Date.now()-30*86400e3).sort((a,b)=>a.t-b.t);
+  const m=daySummary(dayData);
+  const cv=document.createElement('canvas'); cv.setAttribute('height','260'); cv.style.width='900px'; cv.style.position='absolute'; cv.style.left='-9999px'; document.body.appendChild(cv);
+  const d0=dayStart($('dayPick').value);
+  drawChart(cv, downsample(dayData.samples,60000), dayData.events, d0, d0+86400e3, {print:true, gap:180000});
+  const img=cv.toDataURL('image/png'); cv.remove();
+  $('report').innerHTML = `<h2>Heart rate &amp; symptom report · ${new Date(d0).toDateString()}</h2>
+   <p>Recorded with a wrist heart-rate strap (Whoop) via Pulse Watch. Consumer device: values are approximate.</p>
+   <img src="${img}">
+   <h3>Day summary</h3>${summaryHtml(dayData)}
+   <h3>Symptoms and heart rate</h3>${symptomCorrHtml(dayData)}
+   <h3>Active stand tests (last 30 days)</h3>${all.length?'<table><tr><th>Date</th><th>Lying</th><th>Standing</th><th>Baseline HR</th><th>Max 1-min rise</th><th>Peak HR</th><th>Rise first 30 s</th><th>Symptoms</th></tr>'+all.map(r=>`<tr><td>${new Date(r.t).toLocaleString()}</td><td>${r.supineMin} min</td><td>${r.standMin} min</td><td>${Math.round(r.baseline)}</td><td>+${Math.round(r.sustainedRise)}</td><td>${Math.round(r.peak)}</td><td>${isNaN(r.earlyPeak)||r.earlyPeak==null?'–':'+'+Math.round(r.earlyPeak-r.baseline)}</td><td>${esc((r.symptoms||[]).join(', '))}</td></tr>`).join('')+'</table>':'<p>None recorded.</p>'}
+   <h3>All events</h3>${eventsTable(dayData.events,false)}`;
+  setTimeout(()=>window.print(), 100);
+}
+
+/* ================= trends ================= */
+async function daySummaryCached(dstr){
+  const key='pw_day_'+dstr, today=isoDay(Date.now());
+  if(dstr!==today){ const c=localStorage.getItem(key); if(c) return JSON.parse(c); }
+  if(dstr===today) await flushSamples();
+  const d0=dayStart(dstr), d1=d0+86400e3-1;
+  const dd={samples:await DB.range('samples',d0,d1), events:await DB.range('events',d0,d1,'t'), tests:await DB.range('tests',d0,d1,'t')};
+  const m=daySummary(dd)||{};
+  m.date=dstr; m.symptoms=dd.events.filter(e=>e.type==='symptom').length;
+  m.standRise = dd.tests.length ? Math.max(...dd.tests.map(t=>t.sustainedRise)) : null;
+  if(dstr!==today && m.hours!=null) localStorage.setItem(key, JSON.stringify(m));
+  return m;
+}
+async function loadTrends(){
+  renderEw();
+  const n=+$('trendDays').value, days=[];
+  for(let i=n-1;i>=0;i--) days.push(await daySummaryCached(isoDay(Date.now()-i*86400e3)));
+  drawTrend($('trendChart'), days);
+  const r=(v,d=0)=>v==null||isNaN(v)?'–':(+v).toFixed(d);
+  const withData=days.filter(d=>d.hours!=null||d.symptoms);
+  $('trendTable').innerHTML = withData.length ? '<table><tr><th>Day</th><th>Hours</th><th>Resting</th><th>Avg</th><th>HRV</th><th>Min ≥100</th><th>Rapid rises</th><th>Symptoms</th><th>Stand rise</th></tr>'+
+    withData.slice().reverse().map(d=>`<tr><td>${d.date.slice(5)}</td><td>${r(d.hours,1)}</td><td>${r(d.rest)}</td><td>${r(d.avg)}</td><td>${r(d.hrv)}</td><td>${r(d.over100Min)}</td><td>${d.rises??'–'}</td><td>${d.symptoms||0}</td><td>${d.standRise==null?'–':'+'+r(d.standRise)}</td></tr>`).join('')+'</table>'
+    : '<span class="muted">No data yet. Trends fill in as you wear the strap and log symptoms.</span>';
+  const from=Date.now()-n*86400e3;
+  const ev=await DB.range('events', from, Date.now(), 't');
+  const sy=ev.filter(e=>e.type==='symptom');
+  const counts={}; sy.forEach(e=>counts[e.label]=(counts[e.label]||0)+1);
+  $('trendSym').innerHTML = sy.length ? '<table>'+Object.entries(counts).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`<tr><td>${esc(k)}</td><td style="width:60%"><div style="background:#c58cff;height:10px;border-radius:4px;width:${v/Math.max(...Object.values(counts))*100}%"></div></td><td>${v}</td></tr>`).join('')+'</table>' : '<span class="muted">No symptoms logged in this period.</span>';
+  const hours=new Array(24).fill(0); sy.forEach(e=>hours[new Date(e.t).getHours()]++); drawBars($('hourChart'), hours);
+  // triggers within 30 min before symptoms vs how often each trigger is logged overall
+  const trig=ev.filter(e=>e.type==='trigger'), tc={}, tTotal={};
+  trig.forEach(t=>{ tTotal[t.label]=(tTotal[t.label]||0)+1; if(sy.some(s=>s.t>=t.t && s.t-t.t<=30*60e3)) tc[t.label]=(tc[t.label]||0)+1; });
+  $('trendTrig').innerHTML = Object.keys(tc).length ? '<table><tr><th>Logged context</th><th>Followed by a symptom within 30 min</th></tr>'+Object.entries(tc).sort((a,b)=>b[1]/tTotal[b[0]]-a[1]/tTotal[a[0]]).map(([k,v])=>`<tr><td>${esc(k)}</td><td>${v} of ${tTotal[k]} times (${Math.round(v/tTotal[k]*100)}%)</td></tr>`).join('')+'</table>'
+    : '<span class="muted">Log context taps (stood up, shower, meal…) alongside symptoms and this shows which ones tend to come first.</span>';
+}
+function drawTrend(canvas, days){
+  if(!canvas.dataset.h) canvas.dataset.h=canvas.getAttribute('height');
+  const dpr=window.devicePixelRatio||1, W=canvas.clientWidth, H=+canvas.dataset.h; canvas.width=W*dpr; canvas.height=H*dpr; canvas.style.height=H+'px';
+  const c=canvas.getContext('2d'); c.scale(dpr,dpr); c.fillStyle='#111a23'; c.fillRect(0,0,W,H);
+  const L=30,R=30,T=10,B=20,pw=W-L-R,ph=H-T-B, n=days.length, x=i=>L+(i+0.5)*pw/n;
+  const maxSym=Math.max(3,...days.map(d=>d.symptoms||0));
+  c.fillStyle='rgba(197,140,255,.45)'; days.forEach((d,i)=>{ if(d.symptoms){ const h=d.symptoms/maxSym*ph*0.5; c.fillRect(x(i)-pw/n*0.35, T+ph-h, pw/n*0.7, h);} });
+  c.font='10px sans-serif'; c.fillStyle='#93a3b4';
+  days.forEach((d,i)=>{ if(i%Math.ceil(n/8)===0) c.fillText(d.date.slice(5), x(i)-12, H-6); });
+  const series=[['rest','#ff6b6b',40,120],['hrv','#6aa8ff',0,120],['standRise','#ffb547',0,60]];
+  series.forEach(([k,col,lo,hi],si)=>{
+    const y=v=>T+(1-(v-lo)/(hi-lo))*ph; c.strokeStyle=col; c.fillStyle=col; c.lineWidth=1.8; c.beginPath(); let started=false;
+    days.forEach((d,i)=>{ const v=d[k]; if(v==null||isNaN(v)) return; const px=x(i),py=y(Math.max(lo,Math.min(hi,v))); started?c.lineTo(px,py):c.moveTo(px,py); started=true; });
+    c.stroke(); days.forEach((d,i)=>{ const v=d[k]; if(v==null||isNaN(v)) return; c.beginPath(); c.arc(x(i),y(Math.max(lo,Math.min(hi,v))),2.5,0,7); c.fill(); });
+    if(si===0){ c.fillStyle='#93a3b4'; [40,80,120].forEach(v=>c.fillText(v,4,y(v)+3)); }
+  });
+}
+function drawBars(canvas, vals){
+  if(!canvas.dataset.h) canvas.dataset.h=canvas.getAttribute('height');
+  const dpr=window.devicePixelRatio||1, W=canvas.clientWidth, H=+canvas.dataset.h; canvas.width=W*dpr; canvas.height=H*dpr; canvas.style.height=H+'px';
+  const c=canvas.getContext('2d'); c.scale(dpr,dpr); c.fillStyle='#111a23'; c.fillRect(0,0,W,H);
+  const mx=Math.max(1,...vals), bw=(W-10)/24; c.font='9px sans-serif';
+  vals.forEach((v,i)=>{ const h=v/mx*(H-24); c.fillStyle='#c58cff'; c.fillRect(5+i*bw+1,H-14-h,bw-2,h); if(i%3===0){ c.fillStyle='#93a3b4'; c.fillText(i,5+i*bw,H-3);} });
+}
+
+/* ================= early warning =================
+   For every logged symptom, look at the 10 minutes before it and compare against your own
+   normal stretches of data. Learns which direction each signal moves before your symptoms,
+   then watches live data for the same signature. Experimental: improves as you log more. */
+const EW_FEATS = [
+  {k:'rise',   name:'HR above your recent baseline', unit:'bpm'},
+  {k:'slope',  name:'HR climbing (last 5 min)',      unit:'bpm/min'},
+  {k:'wobble', name:'HR unsteadiness',               unit:'bpm SD'},
+  {k:'hrv',    name:'HRV vs recent baseline',        unit:'%'},
+];
+function ewFeatures(samples, t){
+  // samples cover [t-40min, t]; baseline = 40..10 min before, recent = last 10 min
+  const base=samples.filter(s=>s.t<t-10*60e3), rec=samples.filter(s=>s.t>=t-10*60e3);
+  if(base.length<300 || rec.length<300) return null;
+  const bh=mean(base.map(s=>s.hr)), last2=samples.filter(s=>s.t>=t-120e3).map(s=>s.hr);
+  if(last2.length<40) return null;
+  const l5=samples.filter(s=>s.t>=t-300e3);
+  let sx=0,sy=0,sxx=0,sxy=0; l5.forEach(s=>{ const xm=(s.t-t)/60e3; sx+=xm; sy+=s.hr; sxx+=xm*xm; sxy+=xm*s.hr; }); const nn=l5.length;
+  const slope=(nn*sxy-sx*sy)/(nn*sxx-sx*sx||1);
+  const hb=rmssd(base), hr_=rmssd(l5);
+  return {rise:mean(last2)-bh, slope, wobble:sd(l5.map(s=>s.hr)), hrv: (!isNaN(hb)&&!isNaN(hr_)&&hb>0)? (hr_/hb-1)*100 : NaN};
+}
+let EW = JSON.parse(localStorage.getItem('pw_ew')||'null');
+async function ewTrain(){
+  await flushSamples();
+  const now=Date.now(), from=now-60*86400e3;
+  const sy=(await DB.range('events',from,now,'t')).filter(e=>e.type==='symptom');
+  const pos=[]; let usedT=-Infinity;
+  for(const e of sy.sort((a,b)=>a.t-b.t)){ if(e.t-usedT<15*60e3) continue; // count clusters once
+    const f=ewFeatures(await DB.range('samples',e.t-40*60e3,e.t), e.t); if(f){ pos.push(f); usedT=e.t; } }
+  const neg=[]; const symT=sy.map(e=>e.t);
+  for(let tries=0; tries<900 && neg.length<200; tries++){
+    const t=from+Math.random()*(now-from); if(symT.some(x=>Math.abs(x-t)<60*60e3)) continue;
+    const f=ewFeatures(await DB.range('samples',t-40*60e3,t), t); if(f) neg.push(f);
+  }
+  const model={trainedAt:now, nPos:pos.length, nNeg:neg.length, feats:{}};
+  if(pos.length>=5 && neg.length>=30){
+    EW_FEATS.forEach(({k})=>{
+      const p=pos.map(f=>f[k]).filter(v=>!isNaN(v)), q=neg.map(f=>f[k]).filter(v=>!isNaN(v));
+      if(p.length<4||q.length<20) return;
+      const mq=mean(q), sq=Math.max(sd(q),0.5), d=Math.max(-3,Math.min(3,(mean(p)-mq)/sq));   // effect size, signed, capped
+      model.feats[k]={mq,sq,d,mp:mean(p)};
+    });
+    const score=f=>{ let s=0,w=0; for(const k in model.feats){ const m=model.feats[k]; if(isNaN(f[k])||Math.abs(m.d)<0.3) continue; s+=Math.sign(m.d)*(f[k]-m.mq)/m.sq*Math.abs(m.d); w+=Math.abs(m.d);} return w? s/w : NaN; };
+    const ps=pos.map(score).filter(v=>!isNaN(v)).sort((a,b)=>a-b), ns=neg.map(score).filter(v=>!isNaN(v)).sort((a,b)=>a-b);
+    if(ps.length>=5){
+      // threshold keeps false alarms on ordinary stretches around 3%, so heads-ups stay rare
+      model.threshold = Math.max(ns[Math.floor(ns.length*0.97)] ?? 1, 0.5);
+      model.hitRate = ps.filter(v=>v>=model.threshold).length/ps.length;
+      model.falseRate = ns.filter(v=>v>=model.threshold).length/ns.length;
+      model.ready = model.hitRate>=0.4;
+    }
+  }
+  EW=model; localStorage.setItem('pw_ew', JSON.stringify(model)); renderEw();
+}
+function ewScore(f){ if(!EW||!EW.ready) return NaN; let s=0,w=0; for(const k in EW.feats){ const m=EW.feats[k]; if(isNaN(f[k])||Math.abs(m.d)<0.3) continue; s+=Math.sign(m.d)*(f[k]-m.mq)/m.sq*Math.abs(m.d); w+=Math.abs(m.d);} return w? s/w : NaN; }
+function renderEw(){
+  const el=$('ewStatus'); if(!el) return;
+  $('ewTrained').textContent = EW ? 'Last learned '+new Date(EW.trainedAt).toLocaleString() : '';
+  if(!EW || EW.nPos<5){ const n=EW?EW.nPos:0;
+    el.innerHTML=`<p style="margin:0">Still learning. It needs <b>at least 5 logged symptoms</b> with 40 minutes of heart-rate data before each one (it has ${n}), plus plenty of ordinary symptom-free time to compare against. Keep logging symptoms the moment you notice them.</p>`; return; }
+  const rows=EW_FEATS.filter(f=>EW.feats[f.k]).map(f=>{ const m=EW.feats[f.k]; const strength=Math.abs(m.d)>=0.8?'strong':Math.abs(m.d)>=0.5?'moderate':Math.abs(m.d)>=0.3?'weak':'none';
+    return `<tr><td>${f.name}</td><td>${m.mp.toFixed(1)} ${f.unit}</td><td>${m.mq.toFixed(1)} ${f.unit}</td><td>${strength}</td></tr>`; }).join('');
+  el.innerHTML = `<table><tr><th>Signal in the 10 min before</th><th>Before symptoms</th><th>Normal times</th><th>Difference</th></tr>${rows}</table>
+   <p style="margin-bottom:0">Learned from ${EW.nPos} symptom episodes and ${EW.nNeg} ordinary stretches. ${EW.ready
+     ? `When live data matches this pattern you'll get a heads-up. On your past data it would have flagged <b>${Math.round(EW.hitRate*100)}%</b> of symptom episodes, with a false alarm in about <b>${Math.round(EW.falseRate*100)}%</b> of ordinary stretches.`
+     : `No pattern is reliable enough yet to warn you (it would only catch ${Math.round((EW.hitRate||0)*100)}% of episodes), so heads-ups stay off for now.`}</p>`;
+}
+let ewHits=0, lastEwAlert=0;
+setInterval(()=>{
+  if(!S.ew || !EW || !EW.ready || exerciseMode || StandTest.running()) return;
+  const t=Date.now(); if(t-lastSampleAt>10000) return;
+  const f=ewFeatures(since(40*60e3), t); if(!f) return;
+  const sc=ewScore(f);
+  ewHits = sc>=EW.threshold ? ewHits+1 : 0;   // must match on two checks in a row (1 min)
+  if(ewHits>=2 && t-lastEwAlert>20*60e3){
+    lastEwAlert=t;
+    addEvent({type:'alert', kind:'ew', label:'Heads-up: heart-rate pattern resembles the lead-up to past symptoms'});
+    $('alertText').innerHTML='🔔 <b>Heads-up:</b> your heart rate pattern over the last 10 minutes looks like it did before past symptoms. A good moment to sit or lie down, drink fluids, or take your usual measures.';
+    $('alert').classList.add('show'); if(S.vibe&&navigator.vibrate) navigator.vibrate([150,80,150,80,150]); if(S.sound) beep(520,0.2,2);
+  }
+}, 30000);
+// re-learn once a day, and whenever the Trends tab is opened and the model is >6 h old
+setTimeout(()=>{ if(!EW || Date.now()-EW.trainedAt>86400e3) ewTrain(); }, 5000);
+
+/* ================= backup ================= */
+async function backup(){ await flushSamples(); const data={app:'pulsewatch',v:1,exported:new Date().toISOString(), samples:await DB.all('samples'), events:await DB.all('events'), tests:await DB.all('tests'), settings:S}; download(`pulsewatch-backup-${isoDay(Date.now())}.json`, JSON.stringify(data), 'application/json'); }
+async function restore(file){
+  try{ const d=JSON.parse(await file.text()); if(d.app!=='pulsewatch') throw new Error('Not a Pulse Watch backup');
+    await DB.putMany('samples',d.samples||[]); await DB.putMany('events',d.events||[]); await DB.putMany('tests',d.tests||[]);
+    clearCaches(); toast(`Restored ${(d.samples||[]).length.toLocaleString()} readings and ${(d.events||[]).length} events.`); loadToday(); storageInfo();
+  }catch(e){ toast('Restore failed: '+esc(e.message)); }
+}
+async function wipe(btn){ if(!btn.dataset.armed){ btn.dataset.armed=1; btn.textContent='Tap again to erase everything'; setTimeout(()=>{ delete btn.dataset.armed; btn.textContent='Erase all data'; },4000); return; } delete btn.dataset.armed; await DB.clear('samples'); await DB.clear('events'); await DB.clear('tests'); buf.length=0; todayEventsCache=[]; clearCaches(); EW=null; renderToday(); toast('All data erased.'); btn.textContent='Erase all data'; storageInfo(); }
+async function storageInfo(){ try{ const e=await navigator.storage.estimate(); const persisted = navigator.storage.persisted ? await navigator.storage.persisted() : false; $('storageInfo').textContent=`Using ${(e.usage/1e6).toFixed(1)} MB.${persisted?' Storage is protected from automatic clean-up.':''}`; }catch(_){} }
+
+function clearCaches(){ Object.keys(localStorage).filter(k=>k.startsWith('pw_day_')||k==='pw_ew').forEach(k=>localStorage.removeItem(k)); }
+/* ================= helpers & wiring ================= */
+function $(id){ return document.getElementById(id); }
+function esc(s){ return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function mmss(ms){ const s=Math.ceil(ms/1000); return Math.floor(s/60)+':'+String(s%60).padStart(2,'0'); }
+function download(name, text, type){ const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([text],{type})); a.download=name; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),5000); }
+
+let curTab='live';
+$('nav').addEventListener('click', e=>{ const t=e.target.dataset.tab; if(!t) return; curTab=t;
+  document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('active', b.dataset.tab===t));
+  document.querySelectorAll('section').forEach(s=>s.classList.toggle('active', s.id==='tab-'+t));
+  if(t==='history') loadDay(); if(t==='trends'){ loadTrends(); if(!EW || Date.now()-EW.trainedAt>6*3600e3) ewTrain(); } if(t==='test') StandTest.listTests(); if(t==='settings') storageInfo(); scheduleRender(); });
+document.querySelectorAll('.win').forEach(b=>b.onclick=()=>{ liveWin=+b.dataset.win; document.querySelectorAll('.win').forEach(x=>x.classList.toggle('on',x===b)); scheduleRender(); });
+$('btnConnect').onclick = ()=> (device&&device.gatt.connected) || wantConnected ? disconnect() : connect();
+$('btnDemo').onclick = ()=> demoTimer ? stopDemo() : startDemo();
+$('btnActivity').onclick = ()=>{ exerciseMode=!exerciseMode; $('btnActivity').textContent='Exercise mode: '+(exerciseMode?'on':'off'); $('btnActivity').classList.toggle('on',exerciseMode); addEvent({type:'trigger',label:exerciseMode?'Exercise started':'Exercise ended'}); };
+$('btnNote').onclick = ()=>{ const v=$('noteText').value.trim(); if(!v) return; addEvent({type:'note',label:v}); $('noteText').value=''; };
+$('noteText').addEventListener('keydown', e=>{ if(e.key==='Enter') $('btnNote').click(); });
+$('alertClose').onclick = ()=>$('alert').classList.remove('show');
+$('alertNo').onclick = ()=>{ addEvent({type:'note',label:'No symptoms with last alert'}); $('alert').classList.remove('show'); };
+$('alertSym').onclick = ()=>{ $('alert').classList.remove('show'); document.querySelector('nav [data-tab=live]').click(); $('symChips').scrollIntoView({behavior:'smooth',block:'center'}); };
+$('btnStartTest').onclick = ()=>StandTest.start();
+$('btnCancelTest').onclick = ()=>{ StandTest.cancel(); toast('Test stopped.'); };
+$('dayPick').value = isoDay(Date.now());
+$('dayPick').onchange = loadDay; $('histRange').onchange = renderDay;
+$('dayPrev').onclick = ()=>{ $('dayPick').value=isoDay(dayStart($('dayPick').value)-43200e3); loadDay(); };
+$('dayNext').onclick = ()=>{ $('dayPick').value=isoDay(dayStart($('dayPick').value)+129600e3); loadDay(); };
+$('btnCsv').onclick = csvDay; $('btnPrint').onclick = printReport;
+$('btnBackup').onclick = backup; $('fileRestore').onchange = e=>{ if(e.target.files[0]) restore(e.target.files[0]); };
+$('btnWipe').onclick = e=>wipe(e.target);
+$('trendDays').onchange = loadTrends;
+$('btnTrain').onclick = async e=>{ e.target.textContent='Learning…'; await ewTrain(); e.target.textContent='Re-learn now'; };
+for(const [k,id] of [['rise','s_rise'],['win','s_win'],['drop','s_drop'],['high','s_high'],['low','s_low'],['age','s_age']]){ $(id).value=S[k]; $(id).onchange=()=>{ S[k]= id==='s_age'? $(id).value : Number($(id).value); saveSettings(); }; }
+for(const [k,id] of [['sound','s_sound'],['vibe','s_vibe'],['ew','s_ew']]){ $(id).checked=S[k]; $(id).onchange=()=>{ S[k]=$(id).checked; saveSettings(); }; }
+chips($('symChips'), SYMPTOMS, logSymptom); chips($('trigChips'), TRIGGERS, logTrigger); chips($('testSymChips'), SYMPTOMS.slice(0,10), logSymptom);
+addEventListener('resize', scheduleRender);
+if(!navigator.bluetooth) showBtWarn();
+
+(async()=>{
+  await DB.open();
+  if(navigator.storage && navigator.storage.persist) navigator.storage.persist();
+  await loadToday();
+  scheduleRender();
+  if('serviceWorker' in navigator && location.protocol==='https:') navigator.serviceWorker.register('sw.js').catch(()=>{});
+})();
+</script>
+</body>
+</html>
