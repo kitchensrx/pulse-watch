@@ -75,7 +75,6 @@ public class HrService extends Service {
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private Handler main;
     private Store store;
-    private final ArrayDeque<BluetoothGattDescriptor> cccdQueue = new ArrayDeque<>();
 
     // ---------- sensor capture: raw packets from Whoop's private service, for decoding extra sensors ----------
     public static File captureFile(Context c) { return new File(c.getFilesDir(), "sensor-capture.txt"); }
@@ -200,6 +199,10 @@ public class HrService extends Service {
             } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
                 boolean was = connected;
                 connected = false;
+                clearOps();
+                w5Cmd = null;
+                historyOpen = false;
+                flushBio(null);
                 if (was) {
                     io.execute(() -> store.insertEvent(System.currentTimeMillis(), "note", "Strap disconnected", null, 0, 0));
                     notifyListenerEvent();
@@ -215,45 +218,58 @@ public class HrService extends Service {
         @Override public void onServicesDiscovered(BluetoothGatt g, int status) {
             BluetoothGattService svc = g.getService(HR_SVC);
             BluetoothGattCharacteristic ch = svc == null ? null : svc.getCharacteristic(HR_MEAS);
-            if (ch == null) {
-                setStatus("Connected, but no heart-rate signal. Turn on Heart Rate Broadcast in the Whoop app.", "wait", true);
-                return;
-            }
-            cccdQueue.clear();
-            g.setCharacteristicNotification(ch, true);
-            BluetoothGattDescriptor d = ch.getDescriptor(CCCD);
-            if (d != null) cccdQueue.add(d);
-            if (captureOn(HrService.this)) {
+            clearOps();
+            enqueue(() -> { if (!g.requestMtu(247)) opDone(); });
+            if (ch == null) setStatus("Connected, but no heart-rate signal. Turn on Heart Rate Broadcast in the Whoop app.", "wait", true);
+            else subscribe(g, ch);
+            boolean cap = captureOn(HrService.this);
+            if (cap) {
                 StringBuilder map = new StringBuilder("SERVICES " + name);
                 for (BluetoothGattService sv : g.getServices()) {
                     map.append(" | svc ").append(sv.getUuid());
-                    for (BluetoothGattCharacteristic c : sv.getCharacteristics()) {
-                        map.append(" chr ").append(c.getUuid()).append(" props=").append(c.getProperties());
-                        boolean notify = (c.getProperties() & (BluetoothGattCharacteristic.PROPERTY_NOTIFY | BluetoothGattCharacteristic.PROPERTY_INDICATE)) != 0;
-                        if (!standard(sv.getUuid()) && notify) {
-                            g.setCharacteristicNotification(c, true);
-                            BluetoothGattDescriptor cd = c.getDescriptor(CCCD);
-                            if (cd != null) cccdQueue.add(cd);
-                        }
-                    }
+                    for (BluetoothGattCharacteristic c : sv.getCharacteristics()) map.append(" chr ").append(c.getUuid()).append(" props=").append(c.getProperties());
                 }
                 capture(map.toString());
             }
-            nextGattOp(g);
+            // WHOOP 5/MG private channel: listen (and, in full mode, drive history sync).
+            BluetoothGattService w5 = g.getService(Whoop5.SVC);
+            w5Cmd = w5 == null ? null : w5.getCharacteristic(Whoop5.CMD);
+            w5Reasm.clear();
+            if (w5 != null && w5Mode() > 0) {
+                for (UUID u : Whoop5.NOTIFY) { BluetoothGattCharacteristic c = w5.getCharacteristic(u); if (c != null) subscribe(g, c); }
+            } else if (cap) {
+                for (BluetoothGattService sv : g.getServices()) {
+                    if (standard(sv.getUuid())) continue;
+                    for (BluetoothGattCharacteristic c : sv.getCharacteristics())
+                        if ((c.getProperties() & (BluetoothGattCharacteristic.PROPERTY_NOTIFY | BluetoothGattCharacteristic.PROPERTY_INDICATE)) != 0) subscribe(g, c);
+                }
+            }
+            BluetoothGattService bs = g.getService(BATT_SVC);
+            BluetoothGattCharacteristic bl = bs == null ? null : bs.getCharacteristic(BATT_LVL);
+            if (bl != null) enqueue(() -> { if (!g.readCharacteristic(bl)) opDone(); });
+            if (w5Cmd != null && w5Mode() == 2) startHistorySync();
         }
+
+        @Override public void onMtuChanged(BluetoothGatt g, int mtu, int status) { opDone(); }
 
         @Override public void onDescriptorWrite(BluetoothGatt g, BluetoothGattDescriptor d, int status) {
             if (captureOn(HrService.this)) capture("CCCD " + d.getCharacteristic().getUuid() + " status=" + status);
-            nextGattOp(g);
+            opDone();
+        }
+
+        @Override public void onCharacteristicWrite(BluetoothGatt g, BluetoothGattCharacteristic c, int status) {
+            if (captureOn(HrService.this)) capture("TXDONE " + c.getUuid() + " status=" + status);
+            opDone();
         }
 
         @Override public void onCharacteristicRead(BluetoothGatt g, BluetoothGattCharacteristic c, byte[] value, int status) {
             onBattery(c, value);
+            opDone();
         }
 
         @SuppressWarnings("deprecation")
         @Override public void onCharacteristicRead(BluetoothGatt g, BluetoothGattCharacteristic c, int status) {
-            if (Build.VERSION.SDK_INT < 33) onBattery(c, c.getValue());
+            if (Build.VERSION.SDK_INT < 33) { onBattery(c, c.getValue()); opDone(); }
         }
 
         @Override public void onCharacteristicChanged(BluetoothGatt g, BluetoothGattCharacteristic c, byte[] value) {
@@ -266,25 +282,132 @@ public class HrService extends Service {
         }
     };
 
-    private void changed(BluetoothGattCharacteristic c, byte[] value) {
-        if (HR_MEAS.equals(c.getUuid())) onHr(value);
-        else if (captureOn(this)) capture("RX " + c.getUuid() + " " + hex(value));
+    // ---------- one-at-a-time GATT operation queue ----------
+    private final ArrayDeque<Runnable> ops = new ArrayDeque<>();
+    private boolean opBusy;
+    private final Runnable opTimeout = this::opDone;
+
+    private void enqueue(Runnable r) { synchronized (ops) { ops.add(r); } pump(); }
+
+    private void clearOps() { synchronized (ops) { ops.clear(); opBusy = false; } main.removeCallbacks(opTimeout); }
+
+    private void pump() {
+        main.post(() -> {
+            Runnable r;
+            synchronized (ops) { if (opBusy) return; r = ops.poll(); if (r == null) return; opBusy = true; }
+            main.removeCallbacks(opTimeout);
+            main.postDelayed(opTimeout, 5000);
+            try { if (gatt == null) opDone(); else r.run(); } catch (Exception e) { opDone(); }
+        });
     }
 
-    /** Android allows one GATT operation at a time: enable notifications one by one, then read the battery. */
+    private void opDone() {
+        main.removeCallbacks(opTimeout);
+        synchronized (ops) { opBusy = false; }
+        pump();
+    }
+
     @SuppressWarnings("deprecation")
-    private void nextGattOp(BluetoothGatt g) {
-        BluetoothGattDescriptor d = cccdQueue.poll();
-        if (d != null) {
-            boolean indicate = (d.getCharacteristic().getProperties() & BluetoothGattCharacteristic.PROPERTY_NOTIFY) == 0;
+    private void subscribe(BluetoothGatt g, BluetoothGattCharacteristic c) {
+        enqueue(() -> {
+            g.setCharacteristicNotification(c, true);
+            BluetoothGattDescriptor d = c.getDescriptor(CCCD);
+            if (d == null) { opDone(); return; }
+            boolean indicate = (c.getProperties() & BluetoothGattCharacteristic.PROPERTY_NOTIFY) == 0;
             byte[] val = indicate ? BluetoothGattDescriptor.ENABLE_INDICATION_VALUE : BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE;
-            if (Build.VERSION.SDK_INT >= 33) g.writeDescriptor(d, val);
-            else { d.setValue(val); g.writeDescriptor(d); }
-            return;
+            boolean ok;
+            if (Build.VERSION.SDK_INT >= 33) ok = g.writeDescriptor(d, val) == android.bluetooth.BluetoothStatusCodes.SUCCESS;
+            else { d.setValue(val); ok = g.writeDescriptor(d); }
+            if (!ok) opDone();
+        });
+    }
+
+    // ---------- WHOOP 5/MG private channel ----------
+    /** 0 = off, 1 = listen only (safe while the official Whoop app is still in use), 2 = full (download + clear strap history). */
+    static int w5Mode(Context c) { return prefs(c).getInt("w5mode", 1); }
+    private int w5Mode() { return w5Mode(this); }
+
+    private BluetoothGattCharacteristic w5Cmd;
+    private final java.util.Map<UUID, Whoop5.Reassembler> w5Reasm = new java.util.HashMap<>();
+    private final List<Whoop5.Bio> bioPending = new ArrayList<>();
+    private int w5Seq = 1;
+    private long lastHistoryAt, lastBioFlush;
+    private boolean historyOpen;
+    public static volatile String sensorStatus = "";
+
+    @SuppressWarnings("deprecation")
+    private void w5Send(int cmd, byte[] params) {
+        if (w5Cmd == null) return;
+        final byte[] f = Whoop5.command(w5Seq = (w5Seq + 1) & 0xff, cmd, params);
+        if (captureOn(this)) capture("TX " + Whoop5.CMD + " " + Whoop5.hex(f));
+        enqueue(() -> {
+            BluetoothGattCharacteristic c = w5Cmd;
+            if (c == null || gatt == null) { opDone(); return; }
+            boolean ok;
+            if (Build.VERSION.SDK_INT >= 33) ok = gatt.writeCharacteristic(c, f, BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT) == android.bluetooth.BluetoothStatusCodes.SUCCESS;
+            else { c.setWriteType(BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT); c.setValue(f); ok = gatt.writeCharacteristic(c); }
+            if (!ok) opDone();
+        });
+    }
+
+    private void startHistorySync() {
+        if (w5Cmd == null || w5Mode() != 2) return;
+        lastHistoryAt = System.currentTimeMillis();
+        w5Send(Whoop5.C_HELLO, new byte[]{1});
+        w5Send(Whoop5.C_RANGE, new byte[0]);
+        w5Send(Whoop5.C_HIST_SEND, new byte[]{0});
+    }
+
+    private void onW5(BluetoothGattCharacteristic c, byte[] value) {
+        Whoop5.Reassembler r = w5Reasm.get(c.getUuid());
+        if (r == null) { r = new Whoop5.Reassembler(); w5Reasm.put(c.getUuid(), r); }
+        r.add(value, this::onW5Frame);
+    }
+
+    private void onW5Frame(byte[] f) {
+        int type = f[8] & 0xff;
+        if (type == Whoop5.T_HIST && (f[9] & 0xff) == 18) {
+            Whoop5.Bio b = Whoop5.parseR18(f);
+            if (b != null) {
+                synchronized (bioPending) { bioPending.add(b); }
+                sensorStatus = "Sensor data received " + DateFormat.getTimeInstance(DateFormat.SHORT).format(new Date());
+                long now = System.currentTimeMillis();
+                if (!historyOpen && now - lastBioFlush > 10_000) { lastBioFlush = now; flushBio(null); }
+            }
+        } else if (type == Whoop5.T_META) {
+            int kind = f[10] & 0xff;
+            if (kind == Whoop5.META_START) historyOpen = true;
+            else if (kind == Whoop5.META_END) {
+                byte[] token = Whoop5.endToken(f);
+                // Acknowledge only in full mode, and only after this chunk is saved: the ack lets the strap free that data.
+                flushBio(w5Mode() == 2 && token != null ? token : null);
+            } else if (kind == Whoop5.META_COMPLETE) { historyOpen = false; flushBio(null); }
         }
-        BluetoothGattService bs = g.getService(BATT_SVC);
-        BluetoothGattCharacteristic bl = bs == null ? null : bs.getCharacteristic(BATT_LVL);
-        if (bl != null) g.readCharacteristic(bl);
+    }
+
+    private void flushBio(byte[] ackToken) {
+        final List<Whoop5.Bio> batch;
+        synchronized (bioPending) { batch = new ArrayList<>(bioPending); bioPending.clear(); }
+        io.execute(() -> {
+            try {
+                store.insertBio(batch);
+                if (ackToken != null) {
+                    byte[] p = new byte[9]; p[0] = 1; System.arraycopy(ackToken, 0, p, 1, 8);
+                    main.post(() -> w5Send(Whoop5.C_HIST_RESULT, p));
+                }
+                if (!batch.isEmpty()) notifyListenerEvent();
+            } catch (Exception e) {
+                if (captureOn(this)) capture("ERR saving sensor data: " + e.getMessage());   // no ack: the strap keeps the data
+            }
+        });
+    }
+
+    private void changed(BluetoothGattCharacteristic c, byte[] value) {
+        if (HR_MEAS.equals(c.getUuid())) onHr(value);
+        else {
+            if (captureOn(this)) capture("RX " + c.getUuid() + " " + hex(value));
+            if (c.getService() != null && Whoop5.SVC.equals(c.getService().getUuid())) onW5(c, value);
+        }
     }
 
     private void onBattery(BluetoothGattCharacteristic c, byte[] v) {
@@ -307,6 +430,7 @@ public class HrService extends Service {
         Listener l = listener;
         if (l != null) main.post(() -> l.onSample(s));
         if (t - lastNotif > 5_000) { lastNotif = t; updateLive(); }
+        if (w5Cmd != null && w5Mode() == 2 && !historyOpen && t - lastHistoryAt > 15 * 60_000L) main.post(this::startHistorySync);
     }
 
     private void flush() {

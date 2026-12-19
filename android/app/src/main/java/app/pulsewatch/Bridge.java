@@ -111,6 +111,18 @@ public final class Bridge {
         return Store.get(a).samplesSince((long) since, Math.max(1, Math.min(limit, 50000)));
     }
 
+    @JavascriptInterface public String bio(double since, int limit) {
+        return Store.get(a).bioSince((long) since, Math.max(1, Math.min(limit, 50000)));
+    }
+
+    @JavascriptInterface public int sensorMode() { return HrService.w5Mode(a); }
+
+    @JavascriptInterface public void setSensorMode(int m) {
+        HrService.prefs(a).edit().putInt("w5mode", Math.max(0, Math.min(2, m))).apply();
+    }
+
+    @JavascriptInterface public String sensorStatus() { return HrService.sensorStatus; }
+
     @JavascriptInterface public String events(double sinceId) { return Store.get(a).eventsSince((long) sinceId); }
 
     @JavascriptInterface public void setSettings(String json) {

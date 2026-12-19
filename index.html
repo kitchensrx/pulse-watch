@@ -122,6 +122,10 @@ label.set input[type=number]{width:90px}
   </div>
 
   <div class="card">
+    <h2>Body sensors</h2>
+    <div id="sensorLive" class="tiny"></div>
+  </div>
+  <div class="card">
     <h2>How do you feel? (tap to log)</h2>
     <div class="chips sym" id="symChips"></div>
   </div>
@@ -234,6 +238,7 @@ label.set input[type=number]{width:90px}
     <div class="card"><h2>Day summary</h2><div id="daySummary" class="tiny"></div></div>
     <div class="card"><h2>Symptoms vs heart rate</h2><div id="symCorr" class="tiny"></div></div>
   </div>
+  <div class="card" id="histSensorsCard"><h2>Body sensors</h2><canvas id="histSensors" height="150"></canvas><div class="tiny muted" style="margin-top:6px"><span style="color:#ffd36b">—</span> skin temp · <span style="color:#4cc3a6">■</span> steps per 15 min · band: <span style="color:#6aa8ff">■</span> asleep <span style="color:#556677">■</span> still <span style="color:#4cc3a6">■</span> up</div></div>
   <div class="card"><h2>Events</h2><div id="dayEvents" class="tiny"></div></div>
 </section>
 
@@ -273,6 +278,7 @@ label.set input[type=number]{width:90px}
   </div>
   <div class="card">
     <h2>Stand test</h2>
+    <label class="set">Temperature in °F <input type="checkbox" id="s_tempF"></label>
     <label class="set">Age group for the HR-rise threshold
       <select id="s_age"><option value="adult">20 and over (30 bpm)</option><option value="teen">12–19 (40 bpm)</option></select></label>
   </div>
@@ -281,6 +287,19 @@ label.set input[type=number]{width:90px}
     <p class="muted tiny" style="margin-top:0">Pulse Watch keeps recording with the screen off and shows a notification with your heart rate and quick symptom buttons. Android's battery saver can still stop it, so allow it to run unrestricted.</p>
     <div class="row"><button id="btnBattery">Allow unrestricted battery use</button><span id="batteryState" class="tiny muted"></span></div>
     <div id="appVersion" class="tiny muted" style="margin-top:8px"></div>
+  </div>
+  <div class="card" id="sensorCard" style="display:none">
+    <h2>Whoop sensors</h2>
+    <p class="muted tiny" style="margin-top:0">Skin temperature, steps, activity and motion come over Whoop's private Bluetooth channel. Changes apply the next time the strap connects.</p>
+    <label class="set" style="align-items:flex-start;flex-direction:column;gap:6px">
+      <select id="s_sensorMode" style="width:100%">
+        <option value="1">Listen only: read sensor data whenever the Whoop app syncs (safe while you still use Whoop)</option>
+        <option value="2">Full control: Pulse Watch downloads the strap's stored history itself</option>
+        <option value="0">Off</option>
+      </select>
+    </label>
+    <p class="tiny" id="sensorModeNote" style="margin-bottom:0"></p>
+    <div class="tiny muted" id="sensorStatusLine"></div>
   </div>
   <div class="card" id="captureCard" style="display:none">
     <h2>Sensor capture (for decoding extra sensors)</h2>
@@ -324,7 +343,7 @@ const NATIVE = window.PulseNative || null;   // present inside the Android app
 const SYMPTOMS = ['Dizzy / lightheaded','Palpitations','Racing heart','Brain fog','Fatigue','Nausea','Shaky / tremor','Short of breath','Chest discomfort','Headache','Hot / flushed','Cold / clammy','Vision dimming','Near-faint','Fainted'];
 const TRIGGERS = ['Stood up','Lying down','Sitting','Walking','Exercise','Shower / bath','Meal','Heat','Fluids + salt','Meds taken','Compression on','Caffeine','Alcohol','Stress','Woke up','Going to sleep'];
 const SEV = ['','mild','moderate','severe'];
-const DEFAULTS = {rise:25, win:30, drop:20, high:120, low:45, sound:true, vibe:true, age:'adult', ew:true};
+const DEFAULTS = {rise:25, win:30, drop:20, high:120, low:45, sound:true, vibe:true, age:'adult', ew:true, tempF:true};
 let S = Object.assign({}, DEFAULTS, JSON.parse(localStorage.getItem('pw_settings')||'{}'));
 const saveSettings = () => { localStorage.setItem('pw_settings', JSON.stringify(S)); if(NATIVE) NATIVE.setSettings(JSON.stringify(S)); };
 
@@ -332,11 +351,14 @@ const saveSettings = () => { localStorage.setItem('pw_settings', JSON.stringify(
 const DB = {
   db:null,
   open(){ return new Promise((res,rej)=>{
-    const r = indexedDB.open('pulsewatch',1);
-    r.onupgradeneeded = () => { const d=r.result;
-      d.createObjectStore('samples',{keyPath:'t'});
-      d.createObjectStore('events',{keyPath:'id',autoIncrement:true}).createIndex('t','t');
-      d.createObjectStore('tests',{keyPath:'id',autoIncrement:true}).createIndex('t','t');
+    const r = indexedDB.open('pulsewatch',2);
+    r.onupgradeneeded = e => { const d=r.result;
+      if(e.oldVersion<1){
+        d.createObjectStore('samples',{keyPath:'t'});
+        d.createObjectStore('events',{keyPath:'id',autoIncrement:true}).createIndex('t','t');
+        d.createObjectStore('tests',{keyPath:'id',autoIncrement:true}).createIndex('t','t');
+      }
+      if(e.oldVersion<2) d.createObjectStore('bio',{keyPath:'t'});   // strap sensor summaries (Android app)
     };
     r.onsuccess = () => { this.db=r.result; res(); };
     r.onerror = () => rej(r.error);
@@ -571,6 +593,15 @@ async function syncNative(){
       since = rows[rows.length-1][0]; localStorage.setItem('pw_nsync_t', since);
       if(rows.length<20000) break;
     }
+    let bsince = +(localStorage.getItem('pw_nsync_b')||0) || Date.now()-30*86400e3;
+    for(;;){
+      const rows = JSON.parse(NATIVE.bio(bsince, 20000)); if(!rows.length) break;
+      await DB.putMany('bio', rows.map(bioRow));
+      new Set(rows.map(r=>isoDay(r[0]))).forEach(d=>localStorage.removeItem('pw_day_'+d));
+      bsince = rows[rows.length-1][0]; localStorage.setItem('pw_nsync_b', bsince);
+      if(rows.length<20000) break;
+    }
+    bioBuf = await DB.range('bio', Date.now()-2*3600e3, Date.now()+60000);
     let eid = +(localStorage.getItem('pw_nsync_e')||0);
     for(const e of JSON.parse(NATIVE.events(eid))){ const {nid, ...rest} = e; await DB.put('events', rest); eid = nid; }
     localStorage.setItem('pw_nsync_e', eid);
@@ -656,6 +687,7 @@ function renderLive(){
     const s2 = sd(since(120000).map(s=>s.hr)); $('sd2').textContent = isNaN(s2)?'--':s2.toFixed(1);
     const to=Date.now(), from=to-liveWin*60e3;
     drawChart($('liveChart'), downsample(since(liveWin*60e3), liveWin>15?5000:1000), todayEventsCache, from, to);
+    if(Date.now()-(window._sensT||0)>10000){ window._sensT=Date.now(); renderSensorsLive(); }
   }
   if(curTab==='test') StandTest.render();
 }
@@ -752,8 +784,53 @@ const StandTest = (()=>{
   return {start, cancel, running, phase, standAt, onSample, render, listTests};
 })();
 
+/* ================= strap sensors (Android app, Whoop private channel) ================= */
+const STATE_LABEL = ['Awake','Still','Asleep','Up'];
+const ACT_LABEL = {0:'Still',1:'Walking',2:'Running'};
+let bioBuf = [];
+function bioRow(r){ return {t:r[0], hr:r[1], steps:r[2], activity:r[3], skin:r[4], gx:r[5], gy:r[6], gz:r[7], dyn:r[8], state:r[9], b82:r[10]}; }
+function fmtTemp(c, delta){ if(c==null||isNaN(c)) return '–'; const v = S.tempF ? (delta? c*1.8 : c*1.8+32) : c; return (delta&&v>0?'+':'')+v.toFixed(1)+(S.tempF?' °F':' °C'); }
+/** Steps from the strap's cumulative counter: add up forward changes, treating drops as counter resets. */
+function stepsFrom(bio){ let total=0, prev=null; for(const b of bio){ if(b.steps==null) continue; if(prev!=null){ const d=b.steps-prev; if(d>0 && d<2000) total+=d; } prev=b.steps; } return total; }
+/** Time (hours) the strap reported a given band state, counting gaps under 2 minutes. */
+function stateHours(bio, st){ let ms=0; for(let i=1;i<bio.length;i++){ const g=bio[i].t-bio[i-1].t; if(g<120000 && bio[i-1].state===st) ms+=g; } return ms/3600e3; }
+/** Wrist tilt (degrees from flat) from the gravity vector; describes the wrist, not the whole body. */
+function wristTilt(b){ if(b.gz==null) return NaN; const n=Math.hypot(b.gx,b.gy,b.gz)||1; return Math.round(Math.acos(Math.max(-1,Math.min(1,b.gz/n)))*180/Math.PI); }
+/** Breathing rate (breaths/min) from beat-to-beat intervals: the heart speeds up and slows with each breath
+    (respiratory sinus arrhythmia). Median of the dominant 0.1–0.5 Hz rhythm over 2-minute windows. Best at rest. */
+function breathingRate(samples){
+  const out=[];
+  for(let t0=samples.length?samples[0].t:0, end=samples.length?samples[samples.length-1].t:0; t0+120000<=end+1; t0+=120000){
+    const w=samples.filter(s=>s.t>=t0&&s.t<t0+120000); const rr=cleanRR(w); if(rr.length<80) continue;
+    const times=[]; let tt=0; for(const x of rr){ tt+=x/1000; times.push(tt); }
+    const fs=4, N=Math.floor((tt-times[0])*fs); if(N<200) continue;
+    const y=new Float64Array(N); let j=0;
+    for(let i=0;i<N;i++){ const ti=times[0]+i/fs; while(j<times.length-2 && times[j+1]<ti) j++; const a=times[j], b=times[j+1], f=b>a?Math.min(1,Math.max(0,(ti-a)/(b-a))):0; y[i]=rr[j]+(rr[j+1]-rr[j])*f; }
+    let m=0; for(const v of y) m+=v; m/=N; for(let i=0;i<N;i++) y[i]=(y[i]-m)*(0.5-0.5*Math.cos(2*Math.PI*i/(N-1)));
+    let best=0, bf=0, tot=0;
+    for(let f=0.1; f<=0.5; f+=0.005){ let c=0, s2=0; const w2=2*Math.PI*f/fs; for(let i=0;i<N;i++){ c+=y[i]*Math.cos(w2*i); s2+=y[i]*Math.sin(w2*i); } const p=c*c+s2*s2; tot+=p; if(p>best){ best=p; bf=f; } }
+    if(tot>0 && best/tot>0.04) out.push(bf*60);
+  }
+  return out.length ? median(out) : NaN;
+}
+function renderSensorsLive(){
+  const el=$('sensorLive'); if(!el) return;
+  const last = bioBuf[bioBuf.length-1];
+  const rest = since(120000); const sdv=sd(rest.map(x=>x.hr));
+  const br = rest.length>90 && sdv<4 ? breathingRate(since(125000)) : NaN;
+  if(!last && isNaN(br)){ el.innerHTML = NATIVE ? '<span class="muted">Waiting for sensor data from the strap…</span>' : '<span class="muted">Skin temperature, steps and motion come from the Android app. Breathing rate appears when you\'re still.</span>'; return; }
+  const d0=new Date().setHours(0,0,0,0);
+  el.innerHTML = `<div class="big">
+    <div class="stat"><div class="v">${isNaN(br)?'--':Math.round(br)}</div><div class="l">breaths/min (at rest, est.)</div></div>
+    ${last?`<div class="stat"><div class="v">${fmtTemp(last.skin)}</div><div class="l">skin temp</div></div>
+    <div class="stat"><div class="v">${stepsFrom(bioBuf.filter(b=>b.t>=d0)).toLocaleString()}</div><div class="l">steps (last 2 h)</div></div>
+    <div class="stat"><div class="v" style="font-size:18px">${ACT_LABEL[last.activity]||'–'} · ${STATE_LABEL[last.state]||'–'}</div><div class="l">activity · band state</div></div>
+    <div class="stat"><div class="v">${isNaN(wristTilt(last))?'--':wristTilt(last)+'°'}</div><div class="l">wrist tilt</div></div>`:''}
+  </div>${last?`<div class="tiny muted" style="margin-top:6px">Last strap reading ${fmtTime(last.t).slice(0,5)}. Band state labels come from the strap and are experimental.</div>`:''}`;
+}
+
 /* ================= history ================= */
-let dayData = {samples:[], events:[], tests:[]};
+let dayData = {samples:[], events:[], tests:[], bio:[]};
 function dayStart(dstr){ const [y,m,d]=dstr.split('-').map(Number); return new Date(y,m-1,d).getTime(); }
 function isoDay(t){ const d=new Date(t); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; }
 async function loadDay(){
@@ -762,6 +839,7 @@ async function loadDay(){
   dayData.samples = await DB.range('samples', d0, d1);
   dayData.events = await DB.range('events', d0, d1, 't');
   dayData.tests = await DB.range('tests', d0, d1, 't');
+  dayData.bio = await DB.range('bio', d0, d1);
   renderDay();
 }
 function renderDay(){
@@ -772,6 +850,29 @@ function renderDay(){
   $('daySummary').innerHTML = summaryHtml(dayData);
   $('symCorr').innerHTML = symptomCorrHtml(dayData);
   $('dayEvents').innerHTML = eventsTable(dayData.events, true);
+  $('histSensorsCard').style.display = dayData.bio.length ? '' : 'none';
+  if(dayData.bio.length) drawSensors($('histSensors'), dayData.bio.filter(b=>b.t>=from&&b.t<=to), from, to);
+}
+function drawSensors(canvas, bio, from, to){
+  if(!canvas.dataset.h) canvas.dataset.h=canvas.getAttribute('height');
+  const dpr=window.devicePixelRatio||1, W=canvas.clientWidth, H=+canvas.dataset.h; canvas.width=W*dpr; canvas.height=H*dpr; canvas.style.height=H+'px';
+  const c=canvas.getContext('2d'); c.scale(dpr,dpr); c.fillStyle='#111a23'; c.fillRect(0,0,W,H);
+  const L=34,R=8,T=8,B=28,pw=W-L-R,ph=H-T-B, x=t=>L+(t-from)/(to-from)*pw;
+  // band state strip
+  bio.forEach((b,i)=>{ const nx=i+1<bio.length?bio[i+1].t:b.t+1000; if(nx-b.t>120000) return; const col=b.state===2?'#6aa8ff':b.state===1?'#556677':b.state===3?'#4cc3a6':null; if(col){ c.fillStyle=col; c.fillRect(x(b.t),H-B+4,Math.max(1,x(nx)-x(b.t)),6); } });
+  // steps per 15 min
+  const bucket=15*60e3, steps={}; let prev=null; bio.forEach(b=>{ if(prev!=null){ const d=b.steps-prev; if(d>0&&d<2000){ const k=Math.floor(b.t/bucket)*bucket; steps[k]=(steps[k]||0)+d; } } prev=b.steps; });
+  const mx=Math.max(100,...Object.values(steps)); c.fillStyle='rgba(76,195,166,.5)';
+  for(const k in steps){ const h=steps[k]/mx*ph*0.6; c.fillRect(x(+k),T+ph-h,Math.max(2,x(+k+bucket)-x(+k)-1),h); }
+  // skin temp
+  const temps=bio.filter(b=>b.skin!=null); if(temps.length){
+    const conv=v=>S.tempF?v*1.8+32:v; const ts=temps.map(b=>conv(b.skin)); let lo=Math.floor(Math.min(...ts)-0.5), hi=Math.ceil(Math.max(...ts)+0.5);
+    const y=v=>T+(1-(v-lo)/(hi-lo))*ph; c.font='10px sans-serif'; c.fillStyle='#93a3b4'; c.fillText(hi+'°',2,T+8); c.fillText(lo+'°',2,T+ph);
+    c.strokeStyle='#ffd36b'; c.lineWidth=1.5; c.beginPath(); let p=null;
+    temps.forEach(b=>{ const px=x(b.t), py=y(conv(b.skin)); if(!p||b.t-p>300000) c.moveTo(px,py); else c.lineTo(px,py); p=b.t; }); c.stroke();
+  }
+  c.fillStyle='#93a3b4'; c.font='10px sans-serif'; const span=to-from, st=span<=6*3600e3?3600e3:3*3600e3;
+  for(let t=Math.ceil(from/st)*st;t<=to;t+=st){ const d=new Date(t); c.fillText(String(d.getHours()).padStart(2,'0')+':00', x(t)-12, H-6); }
 }
 function daySummary(dd){
   const s=dd.samples; if(!s.length) return null;
@@ -785,7 +886,19 @@ function daySummary(dd){
   return {hours:covered/3600e3, avg:mean(hrs), min:Math.min(...hrs), max:Math.max(...hrs), rest, over100Min:over100/60,
     nightHr: night.length?mean(night.map(x=>x.hr)):NaN, hrv:median(hrvs),
     rises: dd.events.filter(e=>e.kind==='rise').length, drops: dd.events.filter(e=>e.kind==='drop').length,
-    symptoms: dd.events.filter(e=>e.type==='symptom').length};
+    symptoms: dd.events.filter(e=>e.type==='symptom').length,
+    ...sensorSummary(dd)};
+}
+function sensorSummary(dd){
+  const night = dd.samples.filter(x=>{ const h=new Date(x.t).getHours(); return h>=1&&h<6; });
+  const out = {breathNight: night.length>600 ? breathingRate(night) : NaN};
+  const bio = dd.bio||[]; if(!bio.length) return out;
+  const nightBio = bio.filter(b=>{ const h=new Date(b.t).getHours(); return h>=1&&h<6 && b.skin!=null; });
+  out.steps = stepsFrom(bio);
+  out.skinNight = nightBio.length ? median(nightBio.map(b=>b.skin)) : NaN;
+  out.skinDay = median(bio.filter(b=>b.skin!=null).map(b=>b.skin));
+  out.sleepH = stateHours(bio,2);
+  return out;
 }
 function summaryHtml(dd){
   const m=daySummary(dd); if(!m) return '<span class="muted">No data for this day.</span>';
@@ -799,6 +912,10 @@ function summaryHtml(dd){
     <tr><td>Typical HRV (median 5-min RMSSD)</td><td>${r(m.hrv)} ms</td></tr>
     <tr><td>Rapid rises / drops flagged</td><td>${m.rises} / ${m.drops}</td></tr>
     <tr><td>Symptoms logged</td><td>${m.symptoms}</td></tr>
+    ${!isNaN(m.breathNight)?`<tr><td>Breathing rate 1–6 am (est.)</td><td>${r(m.breathNight,1)} /min</td></tr>`:''}
+    ${m.steps!=null?`<tr><td>Steps (strap counter)</td><td>${m.steps.toLocaleString()}</td></tr>`:''}
+    ${m.skinDay!=null&&!isNaN(m.skinDay)?`<tr><td>Skin temp 1–6 am / whole day</td><td>${fmtTemp(m.skinNight)} / ${fmtTemp(m.skinDay)}</td></tr>`:''}
+    ${m.sleepH?`<tr><td>Time strap reported asleep</td><td>${r(m.sleepH,1)} h</td></tr>`:''}
     ${dd.events.some(e=>e.type==='food')?`<tr><td>Food logged</td><td>${dd.events.filter(e=>e.type==='food').length} items · ${Math.round(dd.events.filter(e=>e.type==='food').reduce((a,e)=>a+(e.kcal||0),0))} kcal</td></tr>`:''}
     ${dd.tests.length?`<tr><td>Stand tests</td><td>${dd.tests.map(t=>'+'+Math.round(t.sustainedRise)+' bpm').join(', ')}</td></tr>`:''}
   </table>`;
@@ -820,6 +937,7 @@ function csvDay(){
   dayData.samples.forEach(s=>lines.push(`${new Date(s.t).toISOString()},${s.hr},${s.rr.join(' ')}`));
   lines.push('','time,type,label,severity,note');
   dayData.events.forEach(e=>lines.push(`${new Date(e.t).toISOString()},${e.type},"${(e.label||'').replace(/"/g,'""')}",${e.severity||''},"${(e.note||'').replace(/"/g,'""')}"`));
+  if(dayData.bio.length){ lines.push('','time,skin_temp_c,steps_counter,activity,band_state,gravity_x,gravity_y,gravity_z'); dayData.bio.forEach(b=>lines.push(`${new Date(b.t).toISOString()},${b.skin??''},${b.steps??''},${b.activity??''},${b.state??''},${b.gx??''},${b.gy??''},${b.gz??''}`)); }
   download(`pulsewatch-${$('dayPick').value}.csv`, lines.join('\n'), 'text/csv');
 }
 async function printReport(){
@@ -846,7 +964,7 @@ async function daySummaryCached(dstr){
   if(dstr!==today){ const c=localStorage.getItem(key); if(c) return JSON.parse(c); }
   if(dstr===today) await flushSamples();
   const d0=dayStart(dstr), d1=d0+86400e3-1;
-  const dd={samples:await DB.range('samples',d0,d1), events:await DB.range('events',d0,d1,'t'), tests:await DB.range('tests',d0,d1,'t')};
+  const dd={samples:await DB.range('samples',d0,d1), events:await DB.range('events',d0,d1,'t'), tests:await DB.range('tests',d0,d1,'t'), bio:await DB.range('bio',d0,d1)};
   const m=daySummary(dd)||{};
   m.date=dstr; m.symptoms=dd.events.filter(e=>e.type==='symptom').length;
   m.standRise = dd.tests.length ? Math.max(...dd.tests.map(t=>t.sustainedRise)) : null;
@@ -860,8 +978,8 @@ async function loadTrends(){
   drawTrend($('trendChart'), days);
   const r=(v,d=0)=>v==null||isNaN(v)?'–':(+v).toFixed(d);
   const withData=days.filter(d=>d.hours!=null||d.symptoms);
-  $('trendTable').innerHTML = withData.length ? '<table><tr><th>Day</th><th>Hours</th><th>Resting</th><th>Avg</th><th>HRV</th><th>Min ≥100</th><th>Rapid rises</th><th>Symptoms</th><th>Stand rise</th></tr>'+
-    withData.slice().reverse().map(d=>`<tr><td>${d.date.slice(5)}</td><td>${r(d.hours,1)}</td><td>${r(d.rest)}</td><td>${r(d.avg)}</td><td>${r(d.hrv)}</td><td>${r(d.over100Min)}</td><td>${d.rises??'–'}</td><td>${d.symptoms||0}</td><td>${d.standRise==null?'–':'+'+r(d.standRise)}</td></tr>`).join('')+'</table>'
+  $('trendTable').innerHTML = withData.length ? '<table><tr><th>Day</th><th>Hours</th><th>Resting</th><th>Avg</th><th>HRV</th><th>Breaths/min (night)</th><th>Skin temp (night)</th><th>Steps</th><th>Min ≥100</th><th>Rapid rises</th><th>Symptoms</th><th>Stand rise</th></tr>'+
+    withData.slice().reverse().map(d=>`<tr><td>${d.date.slice(5)}</td><td>${r(d.hours,1)}</td><td>${r(d.rest)}</td><td>${r(d.avg)}</td><td>${r(d.hrv)}</td><td>${r(d.breathNight,1)}</td><td>${d.skinNight==null||isNaN(d.skinNight)?'–':fmtTemp(d.skinNight)}</td><td>${d.steps==null?'–':d.steps.toLocaleString()}</td><td>${r(d.over100Min)}</td><td>${d.rises??'–'}</td><td>${d.symptoms||0}</td><td>${d.standRise==null?'–':'+'+r(d.standRise)}</td></tr>`).join('')+'</table>'
     : '<span class="muted">No data yet. Trends fill in as you wear the strap and log symptoms.</span>';
   const from=Date.now()-n*86400e3;
   const ev=await DB.range('events', from, Date.now(), 't');
@@ -1081,17 +1199,18 @@ async function foodHeartRate(food){
 }
 
 /* ================= backup ================= */
-async function backup(){ await flushSamples(); const data={app:'pulsewatch',v:1,exported:new Date().toISOString(), samples:await DB.all('samples'), events:await DB.all('events'), tests:await DB.all('tests'), settings:S}; download(`pulsewatch-backup-${isoDay(Date.now())}.json`, JSON.stringify(data), 'application/json'); }
+async function backup(){ await flushSamples(); const data={app:'pulsewatch',v:1,exported:new Date().toISOString(), samples:await DB.all('samples'), events:await DB.all('events'), tests:await DB.all('tests'), bio:await DB.all('bio'), settings:S}; download(`pulsewatch-backup-${isoDay(Date.now())}.json`, JSON.stringify(data), 'application/json'); }
 async function restore(file){
   try{ const d=JSON.parse(await file.text()); if(d.app!=='pulsewatch') throw new Error('Not a Pulse Watch backup');
-    await DB.putMany('samples',d.samples||[]); await DB.putMany('events',d.events||[]); await DB.putMany('tests',d.tests||[]);
+    await DB.putMany('samples',d.samples||[]); await DB.putMany('events',d.events||[]); await DB.putMany('tests',d.tests||[]); await DB.putMany('bio',d.bio||[]);
     clearCaches(); toast(`Restored ${(d.samples||[]).length.toLocaleString()} readings and ${(d.events||[]).length} events.`); loadToday(); storageInfo();
   }catch(e){ toast('Restore failed: '+esc(e.message)); }
 }
-async function wipe(btn){ if(!btn.dataset.armed){ btn.dataset.armed=1; btn.textContent='Tap again to erase everything'; setTimeout(()=>{ delete btn.dataset.armed; btn.textContent='Erase all data'; },4000); return; } delete btn.dataset.armed; await DB.clear('samples'); await DB.clear('events'); await DB.clear('tests'); buf.length=0; todayEventsCache=[]; clearCaches(); EW=null; renderToday(); toast('All data erased.'); btn.textContent='Erase all data'; storageInfo(); }
+async function wipe(btn){ if(!btn.dataset.armed){ btn.dataset.armed=1; btn.textContent='Tap again to erase everything'; setTimeout(()=>{ delete btn.dataset.armed; btn.textContent='Erase all data'; },4000); return; } delete btn.dataset.armed; await DB.clear('samples'); await DB.clear('events'); await DB.clear('tests'); await DB.clear('bio'); bioBuf=[]; buf.length=0; todayEventsCache=[]; clearCaches(); EW=null; renderToday(); toast('All data erased.'); btn.textContent='Erase all data'; storageInfo(); }
 async function storageInfo(){ try{ const e=await navigator.storage.estimate(); const persisted = navigator.storage.persisted ? await navigator.storage.persisted() : false; $('storageInfo').textContent=`Using ${(e.usage/1e6).toFixed(1)} MB.${persisted?' Storage is protected from automatic clean-up.':''}`; }catch(_){} }
 
-function renderNativeCard(){ if(!NATIVE) return; $('captureCard').style.display='block'; $('s_capture').checked=NATIVE.captureOn(); $('capSize').textContent=(NATIVE.captureSize()/1e6).toFixed(2)+' MB captured'; const ok=NATIVE.batteryOk(); $('batteryState').textContent = ok ? '✓ Already unrestricted' : 'Recommended'; $('btnBattery').style.display = ok?'none':''; $('appVersion').textContent='App version '+NATIVE.version(); }
+function renderNativeCard(){ if(!NATIVE) return; $('sensorCard').style.display='block'; $('s_sensorMode').value=String(NATIVE.sensorMode()); sensorModeNote(); $('sensorStatusLine').textContent=NATIVE.sensorStatus(); $('captureCard').style.display='block'; $('s_capture').checked=NATIVE.captureOn(); $('capSize').textContent=(NATIVE.captureSize()/1e6).toFixed(2)+' MB captured'; const ok=NATIVE.batteryOk(); $('batteryState').textContent = ok ? '✓ Already unrestricted' : 'Recommended'; $('btnBattery').style.display = ok?'none':''; $('appVersion').textContent='App version '+NATIVE.version(); }
+function sensorModeNote(){ const m=$('s_sensorMode').value; $('sensorModeNote').innerHTML = m==='2' ? '<b>Only use this once you have stopped using the official Whoop app.</b> Pulse Watch then tells the strap it has saved each chunk of history, which lets the strap free that space, so the Whoop app would no longer receive it.' : m==='1' ? 'Pulse Watch reads the data the strap sends while the Whoop app syncs, without changing anything on the strap.' : ''; }
 function clearCaches(){ Object.keys(localStorage).filter(k=>k.startsWith('pw_day_')||k==='pw_ew').forEach(k=>localStorage.removeItem(k)); }
 /* ================= helpers & wiring ================= */
 function $(id){ return document.getElementById(id); }
@@ -1127,13 +1246,14 @@ $('trendDays').onchange = loadTrends;
 $('f_save').onclick = saveFood; $('f_lookup').onclick = lookupFood; $('f_name').addEventListener('change', fillFromLib);
 $('f_window').onchange = loadFood; $('f_days').onchange = loadFood;
 resetFoodForm();
+$('s_sensorMode').onchange = e=>{ NATIVE.setSensorMode(+e.target.value); sensorModeNote(); toast('Saved. Disconnect and reconnect the strap to apply.'); };
 $('s_capture').onchange = e=>{ NATIVE.setCapture(e.target.checked); toast('Now disconnect and reconnect the strap for this to take effect.'); };
 $('btnCapExport').onclick = ()=>toast(esc(NATIVE.exportCapture()));
 $('btnCapClear').onclick = e=>{ if(!confirmLite(e.target)) return; NATIVE.clearCapture(); renderNativeCard(); e.target.textContent='Clear capture'; };
 $('btnBattery').onclick = ()=>{ NATIVE.batterySettings(); setTimeout(renderNativeCard, 4000); };
 $('btnTrain').onclick = async e=>{ e.target.textContent='Learning…'; await ewTrain(); e.target.textContent='Re-learn now'; };
 for(const [k,id] of [['rise','s_rise'],['win','s_win'],['drop','s_drop'],['high','s_high'],['low','s_low'],['age','s_age']]){ $(id).value=S[k]; $(id).onchange=()=>{ S[k]= id==='s_age'? $(id).value : Number($(id).value); saveSettings(); }; }
-for(const [k,id] of [['sound','s_sound'],['vibe','s_vibe'],['ew','s_ew']]){ $(id).checked=S[k]; $(id).onchange=()=>{ S[k]=$(id).checked; saveSettings(); }; }
+for(const [k,id] of [['sound','s_sound'],['vibe','s_vibe'],['ew','s_ew'],['tempF','s_tempF']]){ $(id).checked=S[k]; $(id).onchange=()=>{ S[k]=$(id).checked; saveSettings(); }; }
 chips($('symChips'), SYMPTOMS, logSymptom); chips($('trigChips'), TRIGGERS, logTrigger); chips($('testSymChips'), SYMPTOMS.slice(0,10), logSymptom);
 addEventListener('resize', scheduleRender);
 if(!navigator.bluetooth && !NATIVE) showBtWarn();
