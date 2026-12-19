@@ -83,6 +83,7 @@ label.set input[type=number]{width:90px}
     <span class="spacer"></span>
     <button class="primary" id="btnConnect">Connect strap</button>
     <button id="btnDemo" class="small">Demo</button>
+    <button id="btnScanAll" class="small" title="If your strap doesn't appear, list every nearby Bluetooth device">Find strap…</button>
   </div>
   <nav id="nav">
     <button data-tab="live" class="active">Live</button>
@@ -433,15 +434,18 @@ function parseHrm(dv){
   if(f&16) while(i+1<dv.byteLength){ rr.push(Math.round(dv.getUint16(i,true)*1000/1024)); i+=2; }
   return {hr, rr};
 }
-async function connect(){
+async function connect(scanAll){
   if(!navigator.bluetooth){ showBtWarn(); return; }
   stopDemo();
   try{
-    device = await navigator.bluetooth.requestDevice({
-      filters:[{services:['heart_rate']},{namePrefix:'WHOOP'},{namePrefix:'Whoop'}],
-      optionalServices:['heart_rate','battery_service']
-    });
-  }catch(e){ if(e.name!=='NotFoundError') toast('Bluetooth: '+esc(e.message)); return; }
+    device = await navigator.bluetooth.requestDevice(scanAll
+      ? {acceptAllDevices:true, optionalServices:['heart_rate','battery_service']}
+      : {filters:[{services:['heart_rate']},{namePrefix:'WHOOP'},{namePrefix:'Whoop'},{namePrefix:'WG'}], optionalServices:['heart_rate','battery_service']});
+  }catch(e){
+    if(e.name==='NotFoundError') toast("Strap not found?", [['Show all Bluetooth devices', ()=>{ hideToast(); connect(true); }], ['Help', ()=>{ hideToast(); showBtWarn('notfound'); }]]);
+    else toast('Bluetooth: '+esc(e.message));
+    return;
+  }
   wantConnected=true; retry=0;
   device.addEventListener('gattserverdisconnected', onDisconnected);
   localStorage.setItem('pw_device', device.name||'');
@@ -480,6 +484,7 @@ function onDisconnected(){
 function disconnect(){ wantConnected=false; if(device&&device.gatt.connected) device.gatt.disconnect(); stopDemo(); setStatus('Not connected'); $('btnConnect').textContent='Connect strap'; }
 function showBtWarn(kind){
   const el=$('btWarn'); el.style.display='block';
+  if(kind==='notfound'){ el.innerHTML = `<b>Can't find your strap?</b> The strap only shows up here while <b>Heart Rate Broadcast</b> is on. In the Whoop app open the device/strap settings and switch on <i>Heart Rate Broadcast</i> (sometimes under <i>Device settings → Broadcast Heart Rate</i>). Keep the strap on your wrist and awake (tap it), then try again. If it still doesn't appear, use <b>Show all Bluetooth devices</b> and look for a name starting with WHOOP.`; return; }
   if(kind==='nohr'){ el.innerHTML = `<b>Your strap connected but isn't sending heart rate.</b> While you still have the Whoop app, turn on <i>Heart Rate Broadcast</i> in its device settings, then try again. If the official app keeps grabbing the strap, close it (or unpair the strap there) before connecting here.`; return; }
   el.innerHTML = `<b>This browser can't talk to Bluetooth devices.</b> On Android, Windows, Mac or ChromeOS open this page in <b>Chrome</b> or <b>Edge</b>. On iPhone or iPad, Safari doesn't support it: install the free <b>Bluefy</b> browser from the App Store and open this page there. You can still try everything with <b>Demo</b>.`;
 }
@@ -912,6 +917,7 @@ $('nav').addEventListener('click', e=>{ const t=e.target.dataset.tab; if(!t) ret
   if(t==='history') loadDay(); if(t==='trends'){ loadTrends(); if(!EW || Date.now()-EW.trainedAt>6*3600e3) ewTrain(); } if(t==='test') StandTest.listTests(); if(t==='settings') storageInfo(); scheduleRender(); });
 document.querySelectorAll('.win').forEach(b=>b.onclick=()=>{ liveWin=+b.dataset.win; document.querySelectorAll('.win').forEach(x=>x.classList.toggle('on',x===b)); scheduleRender(); });
 $('btnConnect').onclick = ()=> (device&&device.gatt.connected) || wantConnected ? disconnect() : connect();
+$('btnScanAll').onclick = ()=>connect(true);
 $('btnDemo').onclick = ()=> demoTimer ? stopDemo() : startDemo();
 $('btnActivity').onclick = ()=>{ exerciseMode=!exerciseMode; $('btnActivity').textContent='Exercise mode: '+(exerciseMode?'on':'off'); $('btnActivity').classList.toggle('on',exerciseMode); addEvent({type:'trigger',label:exerciseMode?'Exercise started':'Exercise ended'}); };
 $('btnNote').onclick = ()=>{ const v=$('noteText').value.trim(); if(!v) return; addEvent({type:'note',label:v}); $('noteText').value=''; };
