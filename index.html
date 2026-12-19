@@ -59,7 +59,8 @@ th{color:var(--muted);font-weight:600}
 .phase{font-size:28px;font-weight:700}
 .countdown{font-size:52px;font-weight:700;font-variant-numeric:tabular-nums}
 .pill{display:inline-block;padding:2px 8px;border-radius:10px;font-size:12px;background:var(--panel2);border:1px solid var(--line)}
-.pill.sym{border-color:var(--sym);color:var(--sym)} .pill.trig{border-color:var(--trig);color:var(--trig)} .pill.alert{border-color:var(--warn);color:var(--warn)} .pill.note{border-color:var(--info);color:var(--info)}
+.pill.sym{border-color:var(--sym);color:var(--sym)} .pill.trig{border-color:var(--trig);color:var(--trig)} .pill.alert{border-color:var(--warn);color:var(--warn)} .pill.note{border-color:var(--info);color:var(--info)} .pill.food{border-color:#ffd36b;color:#ffd36b}
+.chips button.on{background:#3a3220;border-color:#ffd36b;color:#ffd36b}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 @media (max-width:600px){.grid2{grid-template-columns:1fr}.hrnum{font-size:60px}}
 label.set{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:7px 0;border-bottom:1px solid var(--line)}
@@ -87,6 +88,7 @@ label.set input[type=number]{width:90px}
   </div>
   <nav id="nav">
     <button data-tab="live" class="active">Live</button>
+    <button data-tab="food">Food</button>
     <button data-tab="test">Stand test</button>
     <button data-tab="history">History</button>
     <button data-tab="trends">Trends</button>
@@ -116,7 +118,7 @@ label.set input[type=number]{width:90px}
       <button class="small" id="btnActivity" title="Pause rapid-change alerts while exercising">Exercise mode: off</button>
     </div>
     <canvas id="liveChart" height="220" style="margin-top:8px"></canvas>
-    <div class="tiny muted" style="margin-top:6px">Purple lines are symptoms, green are context, orange are automatic alerts.</div>
+    <div class="tiny muted" style="margin-top:6px">Purple lines are symptoms, green are context, yellow are food, orange are automatic alerts.</div>
   </div>
 
   <div class="card">
@@ -134,6 +136,47 @@ label.set input[type=number]{width:90px}
   <div class="card">
     <h2>Today's log</h2>
     <div id="todayEvents" class="tiny"></div>
+  </div>
+</section>
+
+<!-- FOOD -->
+<section id="tab-food">
+  <div class="card">
+    <h2>Log food or drink</h2>
+    <div class="row">
+      <input id="f_name" list="foodList" placeholder="What did you eat or drink?" style="flex:2;min-width:200px" autocomplete="off">
+      <datalist id="foodList"></datalist>
+      <input id="f_portion" placeholder="Portion (e.g. 1 cup, 150 g)" style="flex:1;min-width:140px">
+    </div>
+    <div class="row" style="margin-top:8px">
+      <select id="f_meal"><option>Breakfast</option><option>Lunch</option><option>Dinner</option><option>Snack</option><option>Drink</option></select>
+      <input type="datetime-local" id="f_time">
+      <button class="small" id="f_lookup">Look up nutrition</button>
+    </div>
+    <div id="f_results" class="tiny" style="margin-top:6px"></div>
+    <div class="row" style="margin-top:8px">
+      <label class="tiny">kcal <input type="number" id="f_kcal" style="width:80px" min="0"></label>
+      <label class="tiny">Protein g <input type="number" id="f_p" style="width:70px" min="0"></label>
+      <label class="tiny">Carbs g <input type="number" id="f_c" style="width:70px" min="0"></label>
+      <label class="tiny">Fat g <input type="number" id="f_f" style="width:70px" min="0"></label>
+    </div>
+    <div class="tiny muted" style="margin:10px 0 6px">Tags (tap all that apply; they're how the app spots trigger patterns):</div>
+    <div class="chips" id="f_tags"></div>
+    <div class="row" style="margin-top:10px"><button class="primary" id="f_save">Log it</button><span class="tiny muted">Foods you've logged before fill in their tags and nutrition automatically.</span></div>
+  </div>
+  <div class="card">
+    <div class="row"><h2 style="margin:0">Today</h2><span class="spacer"></span><span id="f_totals" class="tiny"></span></div>
+    <div id="f_today" class="tiny" style="margin-top:8px"></div>
+  </div>
+  <div class="card">
+    <div class="row"><h2 style="margin:0">Food and symptoms</h2><span class="spacer"></span>
+      <label class="tiny">Symptoms within <select id="f_window"><option value="1">1 h</option><option value="2">2 h</option><option value="4" selected>4 h</option><option value="8">8 h</option><option value="24">24 h</option></select></label>
+      <select id="f_days"><option value="30">30 days</option><option value="90" selected>90 days</option><option value="365">1 year</option></select></div>
+    <div id="f_corr" class="tiny" style="margin-top:8px"></div>
+  </div>
+  <div class="card">
+    <h2>Heart rate after eating</h2>
+    <div id="f_hr" class="tiny"></div>
   </div>
 </section>
 
@@ -233,6 +276,18 @@ label.set input[type=number]{width:90px}
     <label class="set">Age group for the HR-rise threshold
       <select id="s_age"><option value="adult">20 and over (30 bpm)</option><option value="teen">12–19 (40 bpm)</option></select></label>
   </div>
+  <div class="card" id="nativeCard" style="display:none">
+    <h2>Background recording</h2>
+    <p class="muted tiny" style="margin-top:0">Pulse Watch keeps recording with the screen off and shows a notification with your heart rate and quick symptom buttons. Android's battery saver can still stop it, so allow it to run unrestricted.</p>
+    <div class="row"><button id="btnBattery">Allow unrestricted battery use</button><span id="batteryState" class="tiny muted"></span></div>
+    <div id="appVersion" class="tiny muted" style="margin-top:8px"></div>
+  </div>
+  <div class="card" id="captureCard" style="display:none">
+    <h2>Sensor capture (for decoding extra sensors)</h2>
+    <p class="muted tiny" style="margin-top:0">Records the raw data your strap sends on Whoop's private channel, so skin temperature, SpO₂, motion and sleep data can be decoded. Turn it on, then disconnect and reconnect the strap. It stops at 50 MB.</p>
+    <label class="set">Capture raw sensor data <input type="checkbox" id="s_capture"></label>
+    <div class="row" style="margin-top:8px"><button class="small" id="btnCapExport">Save capture to Downloads</button><button class="small danger" id="btnCapClear">Clear capture</button><span id="capSize" class="tiny muted"></span></div>
+  </div>
   <div class="card">
     <h2>Your data</h2>
     <p class="muted tiny" style="margin-top:0">Everything is stored only in this browser on this device. Nothing is uploaded anywhere. Back up now and then, because clearing browser data erases it.</p>
@@ -264,13 +319,14 @@ label.set input[type=number]{width:90px}
 
 <script>
 'use strict';
+const NATIVE = window.PulseNative || null;   // present inside the Android app
 /* ================= constants ================= */
 const SYMPTOMS = ['Dizzy / lightheaded','Palpitations','Racing heart','Brain fog','Fatigue','Nausea','Shaky / tremor','Short of breath','Chest discomfort','Headache','Hot / flushed','Cold / clammy','Vision dimming','Near-faint','Fainted'];
 const TRIGGERS = ['Stood up','Lying down','Sitting','Walking','Exercise','Shower / bath','Meal','Heat','Fluids + salt','Meds taken','Compression on','Caffeine','Alcohol','Stress','Woke up','Going to sleep'];
 const SEV = ['','mild','moderate','severe'];
 const DEFAULTS = {rise:25, win:30, drop:20, high:120, low:45, sound:true, vibe:true, age:'adult', ew:true};
 let S = Object.assign({}, DEFAULTS, JSON.parse(localStorage.getItem('pw_settings')||'{}'));
-const saveSettings = () => localStorage.setItem('pw_settings', JSON.stringify(S));
+const saveSettings = () => { localStorage.setItem('pw_settings', JSON.stringify(S)); if(NATIVE) NATIVE.setSettings(JSON.stringify(S)); };
 
 /* ================= storage (IndexedDB) ================= */
 const DB = {
@@ -307,14 +363,15 @@ const buf = [];               // {t, hr, rr:[ms]}
 const BUF_MS = 2*3600e3;
 let lastSampleAt = 0;
 
-function onSample(hr, rr){
-  const t = Date.now();
+function onSample(hr, rr, tIn){
+  const t = tIn || Date.now();
   if(!hr || hr<25 || hr>250) return;   // strap off-wrist / junk
+  if(buf.length && buf[buf.length-1].t >= t) return;
   const s = {t, hr, rr: rr||[]};
   buf.push(s); lastSampleAt = t;
   while(buf.length && buf[0].t < t-BUF_MS) buf.shift();
   pending.push(s);
-  detect(t);
+  if(!NATIVE || demoTimer) detect(t);   // in the Android app the background recorder raises alerts
   StandTest.onSample(s);
   scheduleRender();
 }
@@ -368,8 +425,8 @@ async function addEvent(e){
   return e;
 }
 async function loadToday(){ const d0=new Date(); d0.setHours(0,0,0,0); todayEventsCache = await DB.range('events', d0.getTime(), d0.getTime()+86400e3, 't'); renderToday(); }
-function eventColor(e){ return e.type==='symptom'?'#c58cff': e.type==='trigger'?'#4cc3a6': e.type==='alert'?'#ffb547':'#6aa8ff'; }
-function eventText(e){ return e.type==='symptom' ? `${e.label}${e.severity?' ('+SEV[e.severity]+')':''}` : e.label; }
+function eventColor(e){ return e.type==='food'?'#ffd36b': e.type==='symptom'?'#c58cff': e.type==='trigger'?'#4cc3a6': e.type==='alert'?'#ffb547':'#6aa8ff'; }
+function eventText(e){ if(e.type==='food') return `${e.label}${e.portion?' ('+e.portion+')':''}${e.kcal?' · '+Math.round(e.kcal)+' kcal':''}${e.tags&&e.tags.length?' · '+e.tags.join(', '):''}`; return e.type==='symptom' ? `${e.label}${e.severity?' ('+SEV[e.severity]+')':''}` : e.label; }
 function fmtTime(t){ return new Date(t).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit',second:'2-digit'}); }
 function hrAround(t){ // HR context at event time from live buffer
   const before = buf.filter(s=>s.t>=t-60000 && s.t<t-30000).map(s=>s.hr);
@@ -409,10 +466,10 @@ function chips(el, list, fn){ el.innerHTML=''; list.forEach(l=>{ const b=documen
 
 /* ================= toast & sound ================= */
 let toastTimer;
-function toast(html, actions=[]){
+function toast(html, actions=[], ms=6000){
   const el=$('toast'); el.innerHTML = `<span>${html}</span>`;
   actions.forEach(([l,f])=>{ const b=document.createElement('button'); b.className='small'; b.textContent=l; b.onclick=f; el.appendChild(b); });
-  el.classList.add('show'); clearTimeout(toastTimer); toastTimer=setTimeout(hideToast, 6000);
+  el.classList.add('show'); clearTimeout(toastTimer); toastTimer=setTimeout(hideToast, ms);
 }
 function hideToast(){ $('toast').classList.remove('show'); }
 let actx;
@@ -435,6 +492,7 @@ function parseHrm(dv){
   return {hr, rr};
 }
 async function connect(scanAll){
+  if(NATIVE){ stopDemo(); setStatus('Searching for your strap…','wait'); NATIVE.startScan(); return; }
   if(!navigator.bluetooth){ showBtWarn(); return; }
   stopDemo();
   try{
@@ -481,7 +539,7 @@ function onDisconnected(){
   addEvent({type:'note', label:'Strap disconnected'});
   setTimeout(()=>{ if(wantConnected && device && !device.gatt.connected) gattConnect(); }, delay);
 }
-function disconnect(){ wantConnected=false; if(device&&device.gatt.connected) device.gatt.disconnect(); stopDemo(); setStatus('Not connected'); $('btnConnect').textContent='Connect strap'; }
+function disconnect(){ if(NATIVE && nativeWant){ NATIVE.disconnect(); return; } wantConnected=false; if(device&&device.gatt.connected) device.gatt.disconnect(); stopDemo(); setStatus('Not connected'); $('btnConnect').textContent='Connect strap'; }
 function showBtWarn(kind){
   const el=$('btWarn'); el.style.display='block';
   if(kind==='notfound'){ el.innerHTML = `<b>Can't find your strap?</b> The strap only shows up here while <b>Heart Rate Broadcast</b> is on. In the Whoop app open the device/strap settings and switch on <i>Heart Rate Broadcast</i> (sometimes under <i>Device settings → Broadcast Heart Rate</i>). Keep the strap on your wrist and awake (tap it), then try again. If it still doesn't appear, use <b>Show all Bluetooth devices</b> and look for a name starting with WHOOP.`; return; }
@@ -489,10 +547,44 @@ function showBtWarn(kind){
   el.innerHTML = `<b>This browser can't talk to Bluetooth devices.</b> On Android, Windows, Mac or ChromeOS open this page in <b>Chrome</b> or <b>Edge</b>. On iPhone or iPad, Safari doesn't support it: install the free <b>Bluefy</b> browser from the App Store and open this page there. You can still try everything with <b>Demo</b>.`;
 }
 
+/* ---- Android app hooks ---- */
+let nativeWant=false, syncing=false;
+window.__pwSample = (t,hr,rr) => onSample(hr, rr, t);
+window.__pwStatus = st => { nativeWant=!!st.want; setStatus(st.text, st.state); $('btnConnect').textContent = nativeWant ? 'Disconnect' : 'Connect strap'; if(nativeWant) wantConnected=true; else wantConnected=false; };
+window.__pwAlert = (kind, text) => { $('alertText').innerHTML = (kind==='ew'?'🔔 ':'⚠ ') + esc(text); $('alert').classList.add('show'); clearTimeout(window._alertT); window._alertT=setTimeout(()=>$('alert').classList.remove('show'), 90000); syncNative(); };
+window.__pwSync = () => syncNative();
+window.__pwOpen = tab => { document.querySelector('nav [data-tab=live]').click(); if(tab==='symptoms') setTimeout(()=>$('symChips').scrollIntoView({behavior:'smooth',block:'center'}),300); };
+window.__pwDevices = (list, err) => {
+  if(err){ setStatus('Not connected'); toast(esc(err)); return; }
+  if(!list.length){ setStatus('Not connected'); showBtWarn('notfound'); toast('No strap found nearby.', [['Try again', ()=>{ hideToast(); connect(); }]]); return; }
+  setStatus('Pick your strap','wait');
+  toast('Pick your strap:', list.map(d=>[d.name, ()=>{ hideToast(); NATIVE.connectTo(d.address, d.name); }]), 30000);
+};
+async function syncNative(){
+  if(!NATIVE || syncing || !DB.db) return; syncing=true;
+  try{
+    await flushSamples();
+    let since = +(localStorage.getItem('pw_nsync_t')||0) || Date.now()-30*86400e3;
+    for(;;){
+      const rows = JSON.parse(NATIVE.samples(since, 20000)); if(!rows.length) break;
+      await DB.putMany('samples', rows.map(r=>({t:r[0], hr:r[1], rr:r[2]?r[2].split(' ').map(Number):[]})));
+      since = rows[rows.length-1][0]; localStorage.setItem('pw_nsync_t', since);
+      if(rows.length<20000) break;
+    }
+    let eid = +(localStorage.getItem('pw_nsync_e')||0);
+    for(const e of JSON.parse(NATIVE.events(eid))){ const {nid, ...rest} = e; await DB.put('events', rest); eid = nid; }
+    localStorage.setItem('pw_nsync_e', eid);
+    const recent = await DB.range('samples', Date.now()-BUF_MS, Date.now()+60000);
+    buf.length=0; recent.forEach(x=>buf.push(x)); if(recent.length) lastSampleAt=Math.max(lastSampleAt, recent[recent.length-1].t);
+    await loadToday(); if(curTab==='history') loadDay();
+    scheduleRender();
+  }catch(e){ console.error(e); } finally { syncing=false; }
+}
+
 /* ---- demo signal: a POTS-like pattern, so the app can be tried without the strap ---- */
 let demo = {base:68, bump:0, standing:false, t0:0};
 function startDemo(){
-  disconnect(); wantConnected=false;
+  if(!NATIVE) disconnect(); wantConnected=false;
   demo.t0=Date.now();
   setStatus('Demo mode (simulated data)','ok'); $('btnDemo').classList.add('on');
   demoTimer=setInterval(()=>{
@@ -707,6 +799,7 @@ function summaryHtml(dd){
     <tr><td>Typical HRV (median 5-min RMSSD)</td><td>${r(m.hrv)} ms</td></tr>
     <tr><td>Rapid rises / drops flagged</td><td>${m.rises} / ${m.drops}</td></tr>
     <tr><td>Symptoms logged</td><td>${m.symptoms}</td></tr>
+    ${dd.events.some(e=>e.type==='food')?`<tr><td>Food logged</td><td>${dd.events.filter(e=>e.type==='food').length} items · ${Math.round(dd.events.filter(e=>e.type==='food').reduce((a,e)=>a+(e.kcal||0),0))} kcal</td></tr>`:''}
     ${dd.tests.length?`<tr><td>Stand tests</td><td>${dd.tests.map(t=>'+'+Math.round(t.sustainedRise)+' bpm').join(', ')}</td></tr>`:''}
   </table>`;
 }
@@ -744,7 +837,7 @@ async function printReport(){
    <h3>Symptoms and heart rate</h3>${symptomCorrHtml(dayData)}
    <h3>Active stand tests (last 30 days)</h3>${all.length?'<table><tr><th>Date</th><th>Lying</th><th>Standing</th><th>Baseline HR</th><th>Max 1-min rise</th><th>Peak HR</th><th>Rise first 30 s</th><th>Symptoms</th></tr>'+all.map(r=>`<tr><td>${new Date(r.t).toLocaleString()}</td><td>${r.supineMin} min</td><td>${r.standMin} min</td><td>${Math.round(r.baseline)}</td><td>+${Math.round(r.sustainedRise)}</td><td>${Math.round(r.peak)}</td><td>${isNaN(r.earlyPeak)||r.earlyPeak==null?'–':'+'+Math.round(r.earlyPeak-r.baseline)}</td><td>${esc((r.symptoms||[]).join(', '))}</td></tr>`).join('')+'</table>':'<p>None recorded.</p>'}
    <h3>All events</h3>${eventsTable(dayData.events,false)}`;
-  setTimeout(()=>window.print(), 100);
+  setTimeout(()=> NATIVE ? NATIVE.print() : window.print(), 150);
 }
 
 /* ================= trends ================= */
@@ -777,7 +870,7 @@ async function loadTrends(){
   $('trendSym').innerHTML = sy.length ? '<table>'+Object.entries(counts).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`<tr><td>${esc(k)}</td><td style="width:60%"><div style="background:#c58cff;height:10px;border-radius:4px;width:${v/Math.max(...Object.values(counts))*100}%"></div></td><td>${v}</td></tr>`).join('')+'</table>' : '<span class="muted">No symptoms logged in this period.</span>';
   const hours=new Array(24).fill(0); sy.forEach(e=>hours[new Date(e.t).getHours()]++); drawBars($('hourChart'), hours);
   // triggers within 30 min before symptoms vs how often each trigger is logged overall
-  const trig=ev.filter(e=>e.type==='trigger'), tc={}, tTotal={};
+  const trig=ev.filter(e=>e.type==='trigger'), tc={}, tTotal={}; // food is analysed in its own tab
   trig.forEach(t=>{ tTotal[t.label]=(tTotal[t.label]||0)+1; if(sy.some(s=>s.t>=t.t && s.t-t.t<=30*60e3)) tc[t.label]=(tc[t.label]||0)+1; });
   $('trendTrig').innerHTML = Object.keys(tc).length ? '<table><tr><th>Logged context</th><th>Followed by a symptom within 30 min</th></tr>'+Object.entries(tc).sort((a,b)=>b[1]/tTotal[b[0]]-a[1]/tTotal[a[0]]).map(([k,v])=>`<tr><td>${esc(k)}</td><td>${v} of ${tTotal[k]} times (${Math.round(v/tTotal[k]*100)}%)</td></tr>`).join('')+'</table>'
     : '<span class="muted">Log context taps (stood up, shower, meal…) alongside symptoms and this shows which ones tend to come first.</span>';
@@ -860,7 +953,7 @@ async function ewTrain(){
       model.ready = model.hitRate>=0.4;
     }
   }
-  EW=model; localStorage.setItem('pw_ew', JSON.stringify(model)); renderEw();
+  EW=model; localStorage.setItem('pw_ew', JSON.stringify(model)); if(NATIVE) NATIVE.setModel(JSON.stringify(model)); renderEw();
 }
 function ewScore(f){ if(!EW||!EW.ready) return NaN; let s=0,w=0; for(const k in EW.feats){ const m=EW.feats[k]; if(isNaN(f[k])||Math.abs(m.d)<0.3) continue; s+=Math.sign(m.d)*(f[k]-m.mq)/m.sq*Math.abs(m.d); w+=Math.abs(m.d);} return w? s/w : NaN; }
 function renderEw(){
@@ -877,6 +970,7 @@ function renderEw(){
 }
 let ewHits=0, lastEwAlert=0;
 setInterval(()=>{
+  if(NATIVE && !demoTimer) return;   // the Android background recorder runs the early warning
   if(!S.ew || !EW || !EW.ready || exerciseMode || StandTest.running()) return;
   const t=Date.now(); if(t-lastSampleAt>10000) return;
   const f=ewFeatures(since(40*60e3), t); if(!f) return;
@@ -892,6 +986,99 @@ setInterval(()=>{
 // re-learn once a day, and whenever the Trends tab is opened and the model is >6 h old
 setTimeout(()=>{ if(!EW || Date.now()-EW.trainedAt>86400e3) ewTrain(); }, 5000);
 
+/* ================= food ================= */
+const FOOD_TAGS = ['High histamine','Fermented / aged','Leftovers','Alcohol','Caffeine','Dairy','Gluten','Spicy','Processed / additives','Citrus / tomato','Shellfish / fish','Chocolate','Nuts','Large meal','High carb','Salty','Cold food/drink','Hot food/drink'];
+let fTags = new Set(), foodLib = {};
+async function buildFoodLib(){
+  const all = (await DB.all('events')).filter(e=>e.type==='food').sort((a,b)=>a.t-b.t);
+  foodLib = {}; all.forEach(e=>foodLib[e.label.toLowerCase()] = e);
+  $('foodList').innerHTML = Object.values(foodLib).map(e=>`<option value="${esc(e.label)}">`).join('');
+  return all;
+}
+function localDT(t){ const d=new Date(t); d.setMinutes(d.getMinutes()-d.getTimezoneOffset()); return d.toISOString().slice(0,16); }
+function guessMeal(){ const h=new Date().getHours(); return h<10.5?'Breakfast':h<15?'Lunch':h>=17&&h<21?'Dinner':'Snack'; }
+function resetFoodForm(){
+  ['f_name','f_portion','f_kcal','f_p','f_c','f_f'].forEach(id=>$(id).value='');
+  fTags.clear(); renderFoodTags(); $('f_results').innerHTML=''; $('f_time').value=localDT(Date.now()); $('f_meal').value=guessMeal();
+}
+function renderFoodTags(){ chips($('f_tags'), FOOD_TAGS, tg=>{ fTags.has(tg)?fTags.delete(tg):fTags.add(tg); renderFoodTags(); }); [...$('f_tags').children].forEach(b=>b.classList.toggle('on', fTags.has(b.textContent))); }
+function fillFromLib(){
+  const e = foodLib[$('f_name').value.trim().toLowerCase()]; if(!e) return;
+  $('f_portion').value = e.portion||''; $('f_kcal').value = e.kcal??''; $('f_p').value=e.protein??''; $('f_c').value=e.carbs??''; $('f_f').value=e.fat??'';
+  fTags = new Set(e.tags||[]); renderFoodTags();
+}
+async function lookupFood(){
+  const q=$('f_name').value.trim(); if(!q){ toast('Type a food first.'); return; }
+  $('f_results').innerHTML='<span class="muted">Searching Open Food Facts…</span>';
+  try{
+    const r = await fetch('https://world.openfoodfacts.org/cgi/search.pl?search_simple=1&json=1&page_size=8&fields=product_name,brands,nutriments,serving_size&search_terms='+encodeURIComponent(q));
+    const d = await r.json();
+    const items = (d.products||[]).filter(p=>p.product_name && p.nutriments && (p.nutriments['energy-kcal_serving']!=null || p.nutriments['energy-kcal_100g']!=null)).slice(0,6);
+    if(!items.length){ $('f_results').innerHTML='<span class="muted">No match found. Enter the numbers yourself or leave them blank.</span>'; return; }
+    $('f_results').innerHTML = '<div class="muted">Tap the closest match:</div>';
+    items.forEach(p=>{
+      const n=p.nutriments, per = n['energy-kcal_serving']!=null ? 'serving' : '100g';
+      const b=document.createElement('button'); b.className='small'; b.style.margin='3px';
+      b.textContent = `${p.product_name}${p.brands?' · '+p.brands.split(',')[0]:''} — ${Math.round(n['energy-kcal_'+per])} kcal / ${per==='serving'?(p.serving_size||'serving'):'100 g'}`;
+      b.onclick=()=>{ $('f_kcal').value=Math.round(n['energy-kcal_'+per]); $('f_p').value=n['proteins_'+per]!=null?Math.round(n['proteins_'+per]):''; $('f_c').value=n['carbohydrates_'+per]!=null?Math.round(n['carbohydrates_'+per]):''; $('f_f').value=n['fat_'+per]!=null?Math.round(n['fat_'+per]):'';
+        if(!$('f_portion').value) $('f_portion').value = per==='serving'?(p.serving_size||'1 serving'):'100 g'; $('f_results').innerHTML='<span class="muted">Filled in. Adjust if your portion was different.</span>'; };
+      $('f_results').appendChild(b);
+    });
+  }catch(e){ $('f_results').innerHTML='<span class="muted">Lookup needs an internet connection. Enter the numbers yourself or leave them blank.</span>'; }
+}
+async function saveFood(){
+  const label=$('f_name').value.trim(); if(!label){ toast('Type what you ate or drank.'); return; }
+  const num=id=>$(id).value===''?undefined:Number($(id).value);
+  const t = $('f_time').value ? new Date($('f_time').value).getTime() : Date.now();
+  const e = {type:'food', t, label, portion:$('f_portion').value.trim()||undefined, meal:$('f_meal').value, tags:[...fTags], kcal:num('f_kcal'), protein:num('f_p'), carbs:num('f_c'), fat:num('f_f')};
+  const id = await DB.put('events', e); e.id=id;
+  if(t>=new Date().setHours(0,0,0,0)) todayEventsCache.push(e);
+  renderToday(); scheduleRender(); resetFoodForm(); toast(`Logged <b>${esc(label)}</b>`); loadFood();
+}
+async function loadFood(){
+  const all = await buildFoodLib();
+  const d0=new Date().setHours(0,0,0,0), today=all.filter(e=>e.t>=d0);
+  const sum=k=>today.reduce((a,e)=>a+(e[k]||0),0);
+  $('f_totals').innerHTML = today.length ? `<b>${Math.round(sum('kcal'))}</b> kcal · P ${Math.round(sum('protein'))} g · C ${Math.round(sum('carbs'))} g · F ${Math.round(sum('fat'))} g` : '';
+  $('f_today').innerHTML = today.length ? eventsTable(today, true) : '<span class="muted">Nothing logged today.</span>';
+  foodCorrelations(all);
+  foodHeartRate(all.filter(e=>e.t>Date.now()-(+$('f_days').value)*86400e3).slice(-150));
+}
+async function foodCorrelations(allFood){
+  const days=+$('f_days').value, W=+$('f_window').value*3600e3, from=Date.now()-days*86400e3;
+  const food=allFood.filter(e=>e.t>=from);
+  const sy=(await DB.range('events', from, Date.now()+W, 't')).filter(e=>e.type==='symptom');
+  if(food.length<3 || !sy.length){ $('f_corr').innerHTML='<span class="muted">Log meals and symptoms for a while and this will show which foods and tags are most often followed by symptoms. It needs at least 3 meals and some logged symptoms.</span>'; return; }
+  const after = e => sy.filter(x=>x.t>e.t && x.t<=e.t+W);
+  const baseRate = food.filter(e=>after(e).length).length/food.length;
+  const groups={};
+  const add=(key,kind,e)=>{ const g=groups[key]||(groups[key]={key,kind,n:0,hit:0,mins:[],syms:{}}); g.n++; const a=after(e); if(a.length){ g.hit++; g.mins.push((a[0].t-e.t)/60000); a.forEach(x=>g.syms[x.label]=(g.syms[x.label]||0)+1); } };
+  food.forEach(e=>{ add(e.label.toLowerCase(),'food',e); (e.tags||[]).forEach(tg=>add(tg,'tag',e)); });
+  const rows=Object.values(groups).filter(g=>g.n>=3).map(g=>({...g, rate:g.hit/g.n, lift: baseRate? (g.hit/g.n)/baseRate : 0})).sort((a,b)=>b.lift-a.lift||b.n-a.n);
+  if(!rows.length){ $('f_corr').innerHTML='<span class="muted">Each food or tag needs to be logged at least 3 times before it is compared.</span>'; return; }
+  const name=g=> g.kind==='tag' ? `<span class="pill food">${esc(g.key)}</span>` : esc(foodLib[g.key]?foodLib[g.key].label:g.key);
+  $('f_corr').innerHTML = `<p style="margin-top:0">Overall, <b>${Math.round(baseRate*100)}%</b> of meals were followed by a symptom within ${$('f_window').value} h. Rows above that rate are worth a closer look.</p>
+   <table><tr><th>Food or tag</th><th>Times</th><th>Followed by symptoms</th><th>vs. usual</th><th>Typical delay</th><th>Most common</th></tr>`+
+   rows.slice(0,25).map(g=>{ const top=Object.entries(g.syms).sort((a,b)=>b[1]-a[1])[0];
+     return `<tr><td>${name(g)}</td><td>${g.n}</td><td>${g.hit} (${Math.round(g.rate*100)}%)</td><td class="${g.lift>=1.5&&g.hit>=2?'up':''}">${g.lift?g.lift.toFixed(1)+'×':'–'}</td><td>${g.mins.length?Math.round(median(g.mins))+' min':'–'}</td><td class="muted">${top?esc(top[0]):''}</td></tr>`; }).join('')+
+   `</table><p class="muted">This shows patterns, not proof. A food can look suspicious just because it's often eaten at times you'd feel unwell anyway. An elimination trial with your clinician is the way to confirm a trigger.</p>`;
+}
+async function foodHeartRate(food){
+  // post-meal heart rate: average 30–90 min after vs the 30 min before (meals raise HR more in many people with POTS)
+  const res=[];
+  for(const e of food){
+    const ss = await DB.range('samples', e.t-30*60e3, e.t+90*60e3);
+    const before=ss.filter(x=>x.t<e.t).map(x=>x.hr), after=ss.filter(x=>x.t>=e.t+30*60e3).map(x=>x.hr);
+    if(before.length>300 && after.length>600) res.push({e, d: mean(after)-mean(before), peak: Math.max(...ss.filter(x=>x.t>=e.t).map(x=>x.hr))-mean(before)});
+  }
+  if(!res.length){ $('f_hr').innerHTML='<span class="muted">Wear the strap while eating (30 minutes before to 90 minutes after) to see how meals affect your heart rate.</span>'; return; }
+  const by={}; res.forEach(r=>{ const k=r.e.label.toLowerCase(); (by[k]=by[k]||[]).push(r); });
+  const large=res.filter(r=>(r.e.tags||[]).includes('Large meal')||r.e.kcal>=700), small=res.filter(r=>!((r.e.tags||[]).includes('Large meal')||r.e.kcal>=700));
+  $('f_hr').innerHTML = `<p style="margin-top:0">Across ${res.length} meals with data, heart rate 30–90 min after eating averaged <b>${fmtDelta(mean(res.map(r=>r.d)))} bpm</b> vs. before.${large.length&&small.length?` Large meals: ${fmtDelta(mean(large.map(r=>r.d)))}, smaller meals: ${fmtDelta(mean(small.map(r=>r.d)))}.`:''}</p>
+   <table><tr><th>Food</th><th>Times</th><th>Avg change</th><th>Avg peak rise</th></tr>`+
+   Object.entries(by).sort((a,b)=>mean(b[1].map(r=>r.d))-mean(a[1].map(r=>r.d))).slice(0,15).map(([k,rs])=>`<tr><td>${esc(rs[0].e.label)}</td><td>${rs.length}</td><td>${fmtDelta(mean(rs.map(r=>r.d)))}</td><td>+${Math.round(mean(rs.map(r=>r.peak)))}</td></tr>`).join('')+'</table>';
+}
+
 /* ================= backup ================= */
 async function backup(){ await flushSamples(); const data={app:'pulsewatch',v:1,exported:new Date().toISOString(), samples:await DB.all('samples'), events:await DB.all('events'), tests:await DB.all('tests'), settings:S}; download(`pulsewatch-backup-${isoDay(Date.now())}.json`, JSON.stringify(data), 'application/json'); }
 async function restore(file){
@@ -903,23 +1090,24 @@ async function restore(file){
 async function wipe(btn){ if(!btn.dataset.armed){ btn.dataset.armed=1; btn.textContent='Tap again to erase everything'; setTimeout(()=>{ delete btn.dataset.armed; btn.textContent='Erase all data'; },4000); return; } delete btn.dataset.armed; await DB.clear('samples'); await DB.clear('events'); await DB.clear('tests'); buf.length=0; todayEventsCache=[]; clearCaches(); EW=null; renderToday(); toast('All data erased.'); btn.textContent='Erase all data'; storageInfo(); }
 async function storageInfo(){ try{ const e=await navigator.storage.estimate(); const persisted = navigator.storage.persisted ? await navigator.storage.persisted() : false; $('storageInfo').textContent=`Using ${(e.usage/1e6).toFixed(1)} MB.${persisted?' Storage is protected from automatic clean-up.':''}`; }catch(_){} }
 
+function renderNativeCard(){ if(!NATIVE) return; $('captureCard').style.display='block'; $('s_capture').checked=NATIVE.captureOn(); $('capSize').textContent=(NATIVE.captureSize()/1e6).toFixed(2)+' MB captured'; const ok=NATIVE.batteryOk(); $('batteryState').textContent = ok ? '✓ Already unrestricted' : 'Recommended'; $('btnBattery').style.display = ok?'none':''; $('appVersion').textContent='App version '+NATIVE.version(); }
 function clearCaches(){ Object.keys(localStorage).filter(k=>k.startsWith('pw_day_')||k==='pw_ew').forEach(k=>localStorage.removeItem(k)); }
 /* ================= helpers & wiring ================= */
 function $(id){ return document.getElementById(id); }
 function esc(s){ return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 function mmss(ms){ const s=Math.ceil(ms/1000); return Math.floor(s/60)+':'+String(s%60).padStart(2,'0'); }
-function download(name, text, type){ const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([text],{type})); a.download=name; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),5000); }
+function download(name, text, type){ if(NATIVE){ toast(esc(NATIVE.saveFile(name, type, text))); return; } const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([text],{type})); a.download=name; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),5000); }
 
 let curTab='live';
 $('nav').addEventListener('click', e=>{ const t=e.target.dataset.tab; if(!t) return; curTab=t;
   document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('active', b.dataset.tab===t));
   document.querySelectorAll('section').forEach(s=>s.classList.toggle('active', s.id==='tab-'+t));
-  if(t==='history') loadDay(); if(t==='trends'){ loadTrends(); if(!EW || Date.now()-EW.trainedAt>6*3600e3) ewTrain(); } if(t==='test') StandTest.listTests(); if(t==='settings') storageInfo(); scheduleRender(); });
+  if(t==='food') loadFood(); if(t==='history') loadDay(); if(t==='trends'){ loadTrends(); if(!EW || Date.now()-EW.trainedAt>6*3600e3) ewTrain(); } if(t==='test') StandTest.listTests(); if(t==='settings'){ storageInfo(); renderNativeCard(); } scheduleRender(); });
 document.querySelectorAll('.win').forEach(b=>b.onclick=()=>{ liveWin=+b.dataset.win; document.querySelectorAll('.win').forEach(x=>x.classList.toggle('on',x===b)); scheduleRender(); });
 $('btnConnect').onclick = ()=> (device&&device.gatt.connected) || wantConnected ? disconnect() : connect();
 $('btnScanAll').onclick = ()=>connect(true);
 $('btnDemo').onclick = ()=> demoTimer ? stopDemo() : startDemo();
-$('btnActivity').onclick = ()=>{ exerciseMode=!exerciseMode; $('btnActivity').textContent='Exercise mode: '+(exerciseMode?'on':'off'); $('btnActivity').classList.toggle('on',exerciseMode); addEvent({type:'trigger',label:exerciseMode?'Exercise started':'Exercise ended'}); };
+$('btnActivity').onclick = ()=>{ exerciseMode=!exerciseMode; $('btnActivity').textContent='Exercise mode: '+(exerciseMode?'on':'off'); $('btnActivity').classList.toggle('on',exerciseMode); if(NATIVE) NATIVE.setPaused(exerciseMode); addEvent({type:'trigger',label:exerciseMode?'Exercise started':'Exercise ended'}); };
 $('btnNote').onclick = ()=>{ const v=$('noteText').value.trim(); if(!v) return; addEvent({type:'note',label:v}); $('noteText').value=''; };
 $('noteText').addEventListener('keydown', e=>{ if(e.key==='Enter') $('btnNote').click(); });
 $('alertClose').onclick = ()=>$('alert').classList.remove('show');
@@ -935,19 +1123,32 @@ $('btnCsv').onclick = csvDay; $('btnPrint').onclick = printReport;
 $('btnBackup').onclick = backup; $('fileRestore').onchange = e=>{ if(e.target.files[0]) restore(e.target.files[0]); };
 $('btnWipe').onclick = e=>wipe(e.target);
 $('trendDays').onchange = loadTrends;
+$('f_save').onclick = saveFood; $('f_lookup').onclick = lookupFood; $('f_name').addEventListener('change', fillFromLib);
+$('f_window').onchange = loadFood; $('f_days').onchange = loadFood;
+resetFoodForm();
+$('s_capture').onchange = e=>{ NATIVE.setCapture(e.target.checked); toast('Now disconnect and reconnect the strap for this to take effect.'); };
+$('btnCapExport').onclick = ()=>toast(esc(NATIVE.exportCapture()));
+$('btnCapClear').onclick = e=>{ if(!confirmLite(e.target)) return; NATIVE.clearCapture(); renderNativeCard(); e.target.textContent='Clear capture'; };
+$('btnBattery').onclick = ()=>{ NATIVE.batterySettings(); setTimeout(renderNativeCard, 4000); };
 $('btnTrain').onclick = async e=>{ e.target.textContent='Learning…'; await ewTrain(); e.target.textContent='Re-learn now'; };
 for(const [k,id] of [['rise','s_rise'],['win','s_win'],['drop','s_drop'],['high','s_high'],['low','s_low'],['age','s_age']]){ $(id).value=S[k]; $(id).onchange=()=>{ S[k]= id==='s_age'? $(id).value : Number($(id).value); saveSettings(); }; }
 for(const [k,id] of [['sound','s_sound'],['vibe','s_vibe'],['ew','s_ew']]){ $(id).checked=S[k]; $(id).onchange=()=>{ S[k]=$(id).checked; saveSettings(); }; }
 chips($('symChips'), SYMPTOMS, logSymptom); chips($('trigChips'), TRIGGERS, logTrigger); chips($('testSymChips'), SYMPTOMS.slice(0,10), logSymptom);
 addEventListener('resize', scheduleRender);
-if(!navigator.bluetooth) showBtWarn();
+if(!navigator.bluetooth && !NATIVE) showBtWarn();
 
 (async()=>{
   await DB.open();
   if(navigator.storage && navigator.storage.persist) navigator.storage.persist();
   await loadToday();
   scheduleRender();
-  if('serviceWorker' in navigator && location.protocol==='https:') navigator.serviceWorker.register('sw.js').catch(()=>{});
+  if(NATIVE){
+    NATIVE.setSettings(JSON.stringify(S)); if(EW) NATIVE.setModel(JSON.stringify(EW));
+    window.__pwStatus(JSON.parse(NATIVE.state()));
+    $('nativeCard').style.display='block'; renderNativeCard();
+    await syncNative();
+  }
+  else if('serviceWorker' in navigator && location.protocol==='https:') navigator.serviceWorker.register('sw.js').catch(()=>{});
 })();
 </script>
 </body>

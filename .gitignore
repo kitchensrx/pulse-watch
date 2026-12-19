@@ -1,0 +1,7 @@
+android/*.jks
+android/app/src/main/assets/www/
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/*.jks

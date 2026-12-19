@@ -1,0 +1,49 @@
+name: Android app
+
+on:
+  push:
+    branches: [main]
+    paths: ['index.html', 'manifest.json', 'icon.svg', 'android/**', '.github/workflows/android.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Bundle the web screens into the app
+        run: |
+          mkdir -p android/app/src/main/assets/www
+          cp index.html manifest.json icon.svg android/app/src/main/assets/www/
+      - name: Signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then echo "$KEYSTORE_B64" | base64 -d > android/release.jks; echo "Using release key"; 
+          else echo "::warning::KEYSTORE_B64 secret not set: building with a temporary debug key, so this build can't update an earlier install."; fi
+      - name: Build APK
+        env:
+          VERSION_CODE: ${{ github.run_number }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: gradle -p android assembleRelease --no-daemon --stacktrace
+      - run: cp android/app/build/outputs/apk/release/app-release.apk pulse-watch.apk
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: android-v${{ github.run_number }}
+          name: Pulse Watch for Android (build ${{ github.run_number }})
+          files: pulse-watch.apk
+          make_latest: true
+          body: |
+            Download **pulse-watch.apk** on your Android phone and open it to install or update.
+            The first time, Android will ask you to allow installs from your browser or Files app.

@@ -18,3 +18,10 @@ A heart-rate, HRV and symptom tracker for Whoop straps (4.0 / 5.0 / MG), built f
 All data stays in the browser on your device. Nothing is uploaded.
 
 Not a medical device. Share the reports with your clinician.
+
+## Android app
+The Android app records in the background all day (screen off), shows your heart rate and quick symptom buttons in a notification, and raises alerts and early-warning heads-ups even when the app is closed. It uses the same screens as the website.
+
+Install the latest build: https://github.com/kitchensrx/pulse-watch/releases/latest/download/pulse-watch.apk
+
+Every push to `main` builds a new APK with GitHub Actions and publishes it as a release. Builds are signed with the key in the `KEYSTORE_B64` / `KEYSTORE_PASSWORD` repository secrets so each update installs over the last one.
